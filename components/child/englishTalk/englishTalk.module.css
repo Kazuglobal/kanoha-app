@@ -1,5 +1,7 @@
 .stageWrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 12px;
   width: min(1100px, 100%);
   margin: 0 auto;
@@ -9,11 +11,11 @@
 .scene {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 50%) minmax(0, 50%);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: max-content auto;
   gap: 8px 12px;
   overflow: hidden;
-  height: clamp(320px, 54dvh, 560px);
+  min-height: clamp(300px, 46dvh, 490px);
   padding: 14px 18px 0 14px;
   border-radius: 28px;
   background-color: #dff3ff;
@@ -28,10 +30,21 @@
   z-index: 1;
   width: 100%;
   height: 100%;
-  cursor: pointer;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+}
+
+.threeViewport::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, #fff9ed85, #fff9ea44);
+  backdrop-filter: blur(3px);
 }
 
 .threeCanvas {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -40,10 +53,10 @@
 .stageMainCharacterSpot {
   position: absolute;
   left: 1.5%;
-  bottom: 0;
+  bottom: 4%;
   z-index: 2;
-  width: clamp(125px, 23%, 225px);
-  height: 80%;
+  width: 17%;
+  height: 63%;
   pointer-events: auto;
 }
 
@@ -59,6 +72,7 @@
 
 .sceneTitle {
   display: flex;
+  margin: 0;
   align-items: baseline;
   gap: 8px;
   padding: 8px 16px;
@@ -77,6 +91,7 @@
 }
 
 .turnStepBadge {
+  flex-shrink: 0;
   padding: 6px 14px;
   border-radius: 999px;
   background: rgb(59 42 77 / 82%);
@@ -85,11 +100,207 @@
   font-weight: 800;
 }
 
-.characterSpot {
+.friendButton {
   grid-row: 2;
   grid-column: 1;
+  position: relative;
   z-index: 2;
+  justify-self: end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  min-width: 0;
+  width: 69%;
+  height: 100%;
+  padding: 0 0 12px;
+  border: 0;
+  border-radius: 22px;
+  color: #703657;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.friendSlot {
+  position: relative;
+  align-self: stretch;
+  width: 100%;
   min-height: 0;
+  margin-bottom: 5px;
+}
+
+.friendButton.studioFriend {
+  grid-area: 1 / 1;
+  grid-template-rows: minmax(0, 1fr);
+  justify-self: center;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.studioFriend .friendSlot {
+  margin: 0;
+}
+
+.friendButton[data-view="3d"] {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.friendButton[data-view="3d"] .friendSlot {
+  cursor: grab;
+}
+
+.friendButton[data-view="3d"] .heartsBurst {
+  display: none;
+}
+
+.friendButton[data-turning] .friendSlot,
+.friendButton[data-turning] {
+  cursor: grabbing;
+}
+
+.dragHint {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  color: #624d83;
+  font-size: clamp(0.78rem, 2.8vw, 0.92rem);
+  font-weight: 800;
+}
+
+.friendButton[data-view="3d"] ~ .sceneRight .dragHint {
+  display: inline-flex;
+}
+
+.dragHint svg {
+  flex-shrink: 0;
+  color: #99416a;
+}
+
+.friendFlat {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 3px rgb(91 42 67 / 18%));
+}
+
+.touchTag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 13px;
+  border: 2px solid #fff;
+  border-radius: 99px;
+  color: #74344e;
+  background: #fff0f5;
+  box-shadow: 0 3px 0 #e4a4b9, 0 6px 12px #68355b25;
+  font-size: 0.96rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.friendButton:hover .touchTag {
+  background: #ffdee9;
+}
+
+.friendButton:active .touchTag {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #e4a4b9;
+}
+
+.friendButton[data-action="cheer"] .touchTag,
+.friendButton[data-action="highFive"] .touchTag {
+  background: #ffdf74;
+  color: #7d3910;
+  box-shadow: 0 3px 0 #eaa639, 0 6px 12px #68355b25;
+}
+
+.listeningRing {
+  position: absolute;
+  left: 25%;
+  bottom: 1px;
+  width: 50%;
+  height: 8%;
+  border: 3px solid #03baa4;
+  border-radius: 100%;
+  box-shadow: 0 0 8px #dcffff;
+}
+
+.friendStatus {
+  z-index: 1;
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 9px;
+  border-radius: 99px;
+  background: #006c64;
+  color: white;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.friendStatus[data-waiting="true"] {
+  background: #634678;
+  animation: waitForVoice 1ms 450ms both;
+}
+
+@keyframes waitForVoice {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.heartsBurst {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  left: 50%;
+  top: 63%;
+  pointer-events: none;
+}
+
+.heartsBurst svg {
+  position: absolute;
+  color: #ff5a8d;
+  stroke: white;
+  opacity: 0;
+}
+
+.heartsBurst svg:nth-child(2n) {
+  color: #ffd040;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .heartsBurst svg {
+    animation: heartFly 1.18s ease-out both;
+  }
+
+  .listeningRing {
+    animation: listenPulse 1.7s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes heartFly {
+  0% { opacity: 0; transform: translate(0, 20px) scale(0.1); }
+  34% { opacity: 1; }
+  68% { opacity: 1; transform: translate(var(--x), var(--y)) scale(1.05) rotate(-14deg); }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) - 24px)) scale(0.56) rotate(14deg); }
+}
+
+@keyframes listenPulse {
+  from { opacity: 0.65; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1.08); }
 }
 
 /* ふきだしと注目アイテムは3D空間の右端エリアに配置し、中央・左のキャラクターに被らないようにする */
@@ -99,10 +310,10 @@
   z-index: 3;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  justify-content: space-between;
+  align-items: flex-start;
+  justify-content: center;
   gap: 10px;
-  min-height: 0;
+  min-height: min-content;
   padding-bottom: 14px;
   pointer-events: none;
 }
@@ -135,17 +346,14 @@
 }
 
 .soundWaves {
-  position: absolute;
-  top: 18%;
-  right: 4%;
   display: flex;
-  gap: 4px;
+  gap: 2px;
   align-items: center;
 }
 
 .soundWaves span {
-  width: 6px;
-  height: 18px;
+  width: 3px;
+  height: 15px;
   border-radius: 3px;
   background: #ff7eb3;
   animation: wave 0.6s ease-in-out infinite;
@@ -170,8 +378,7 @@
   gap: 6px;
   width: fit-content;
   max-width: min(100%, 420px);
-  max-height: 100%;
-  overflow-y: auto;
+  flex-shrink: 0;
   padding: 12px 16px;
   border: 3px solid #ffb3d1;
   border-radius: 22px;
@@ -200,12 +407,16 @@
 
 .bubbleJapanese {
   margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   color: #6b4f80;
   font-size: 1.05rem;
   font-weight: 700;
 }
 
 .bubbleHint {
+  display: grid;
+  gap: 5px;
   margin: 0;
   padding: 8px 12px;
   border-radius: 14px;
@@ -213,6 +424,17 @@
   color: #7a5b00;
   font-size: 0.95rem;
   font-weight: 700;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.bubbleHint p {
+  margin: 0;
+}
+
+.bubbleHint p:first-child {
+  color: #583669;
+  font-size: 1.02rem;
 }
 
 .bubbleFeedbackEn {
@@ -236,9 +458,64 @@
   font-weight: 800;
 }
 
-.visual {
-  align-self: flex-end;
+.pictureWords {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
   flex-shrink: 0;
+  max-width: 100%;
+  padding: 5px 6px;
+  color: #554174;
+  background: #fffc;
+  border-radius: 18px;
+  box-shadow: 0 4px 12px #5a315b1a;
+}
+
+.pictureWords > div,
+.pictureWords > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.pictureWords button {
+  display: grid;
+  place-items: center;
+  border: 2px solid #e9d4f3;
+  border-radius: 14px;
+  background: #fff;
+  width: 58px;
+  height: 54px;
+  font-size: 2rem;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wordToy {
+  display: block;
+  width: min(100%, 1.38em);
+  aspect-ratio: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 1px #51365f25);
+}
+
+.pictureWords button[data-picked="true"] {
+  border-color: #a45487;
+  background: #fff4da;
+}
+
+.pictureWords button:active {
+  background: #fcdee5;
+}
+
+.visual {
+  align-self: flex-start;
+  flex-shrink: 0;
+  max-width: 100%;
   padding: 8px 16px;
   border-radius: 22px;
   background: rgb(255 255 255 / 86%);
@@ -256,6 +533,7 @@
   position: relative;
   z-index: 5;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 16px 20px;
   scroll-margin-bottom: 12px;
@@ -267,6 +545,9 @@
 
 .message {
   margin: 0;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   color: #5a3c6e;
   font-size: 1.15rem;
   font-weight: 700;
@@ -275,16 +556,41 @@
 
 .voiceGuideSub {
   margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   color: #6b4f80;
   font-size: 0.95rem;
   font-weight: 700;
   text-align: center;
 }
 
-.voiceGuideHint {
-  color: #6b4f80;
-  font-size: 0.9rem;
-  font-weight: 700;
+.answerHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.answerHeader:empty {
+  display: none;
+}
+
+.firstGoal,
+.goalText {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.5;
+  color: #583669;
+  text-align: center;
+}
+
+.firstGoal {
+  font-size: 1rem;
+  color: #714600;
 }
 
 .heardBadge {
@@ -297,20 +603,8 @@
   color: #22543d;
   font-size: 0.92rem;
   font-weight: 800;
-}
-
-.englishFeedbackBox {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-radius: 16px;
-  background: #ebf8ff;
-  border: 2px solid #63b3ed;
-  color: #2a4365;
-  font-size: 1.1rem;
-  font-weight: 800;
-  text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .startPanel,
@@ -318,6 +612,7 @@
 .teachPanel,
 .donePanel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   justify-items: center;
 }
@@ -345,6 +640,10 @@
   gap: 10px;
   align-items: center;
   justify-content: center;
+}
+
+.realtimeMicRow > * {
+  max-width: 100%;
 }
 
 .realtimeMicButton {
@@ -422,7 +721,8 @@
 }
 
 .langChip {
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 6px 10px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -433,7 +733,7 @@
 }
 
 .langChipActive {
-  background: #805ad5;
+  background: #6940b4;
   color: #fff;
   box-shadow: 0 2px 6px rgb(128 90 213 / 30%);
 }
@@ -452,12 +752,8 @@
 /* おわったあとの「きょう れんしゅうした ことば」 */
 .reviewBox {
   display: grid;
-  gap: 8px;
-  width: min(100%, 560px);
-  padding: 12px 14px;
-  border: 2px dashed #d6bcfa;
-  border-radius: 16px;
-  background: #faf5ff;
+  gap: 12px;
+  width: min(100%, 620px);
 }
 
 .reviewTitle {
@@ -467,19 +763,112 @@
   font-weight: 800;
 }
 
-.reviewList {
+.reviewHeader,
+.reviewNav,
+.coverAnswer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reviewHeader {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.reviewNav,
+.coverAnswer,
+.playLine {
+  font-weight: 800;
+  color: #583669;
+}
+
+.reviewNav button,
+.coverAnswer,
+.playLine {
+  min-height: 44px;
+  min-width: 44px;
+  border: none;
+  border-radius: 50px;
+  background: #f3ebff;
+  cursor: pointer;
+}
+
+.reviewNav button,
+.playLine {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #583669;
+}
+
+.playLine {
+  background: #fff;
+  border: 2px solid #b9dff6;
+  color: #186692;
+}
+
+.coverAnswer {
+  justify-self: center;
+  padding: 8px 18px;
+}
+
+.conversation {
   display: grid;
   gap: 8px;
+  justify-items: start;
+}
+
+.conversation > .reviewItem,
+.myLine {
+  padding: 10px 16px;
+  background: #f5f0fc;
+  border-radius: 4px 18px 18px;
+}
+
+.myLine {
+  justify-self: end;
+  background: #e2f8f1;
+  border-radius: 18px 4px 18px 18px;
+}
+
+.myLine .goalText,
+.exampleLabel {
+  color: #166453;
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-align: left;
+}
+
+.homePractice {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0;
+  padding: 12px 16px;
+  border-radius: 16px;
+  width: min(100%, 620px);
+  background: #fff7d6;
+  font-weight: 700;
+  color: #714600;
+}
+
+.homePractice p {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.homePractice summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
 }
 
 .reviewItem {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 18px;
 }
 
 .reviewText {
@@ -536,7 +925,7 @@
 }
 
 .nextButton {
-  background: linear-gradient(135deg, #ff7eb3, #ff9f6b);
+  background: #c53468;
   color: #fff;
   font-size: 1.2rem;
   box-shadow: 0 6px 14px rgb(255 126 179 / 35%);
@@ -588,68 +977,9 @@
   gap: 8px;
 }
 
-.sceneList {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
-  width: min(1100px, 100%);
-  margin: 0 auto;
-  padding: 0 16px 32px;
-}
-
-.sceneCard {
-  display: grid;
-  overflow: hidden;
-  border-radius: 22px;
-  background: #fff;
-  color: #3b2a4d;
-  text-decoration: none;
-  box-shadow: 0 6px 18px rgb(80 60 120 / 12%);
-  transition: transform 0.15s ease;
-}
-
-.sceneCard:hover {
-  transform: translateY(-3px);
-}
-
-.sceneThumb {
-  aspect-ratio: 16 / 9;
-  background-size: cover;
-  background-position: center;
-}
-
-.sceneCardBody {
-  display: grid;
-  gap: 4px;
-  padding: 12px 16px 16px;
-}
-
-.sceneCardBody strong {
-  font-size: 1.15rem;
-}
-
-.sceneCardBody small {
-  color: #8a6aa0;
-}
-
-.listHeader {
-  width: min(1100px, 100%);
-  margin: 0 auto;
-  padding: 8px 16px 16px;
-  text-align: center;
-}
-
-.listHeader h1 {
-  margin: 0 0 6px;
-  color: #5a3c6e;
-  font-size: clamp(1.6rem, 4vw, 2.2rem);
-  font-weight: 900;
-}
-
-.listHeader p {
-  margin: 0;
-  color: #6b4f80;
-  font-weight: 700;
+.coverAnswer:hover,
+.reviewNav button:hover {
+  background-color: #e9dbfd;
 }
 
 @media (max-width: 720px) {
@@ -662,20 +992,43 @@
   }
 
   .scene {
-    grid-template-columns: minmax(0, 48%) minmax(0, 52%);
-    gap: 6px 8px;
-    height: clamp(220px, 42dvh, 360px);
+    grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+    gap: 4px;
+    min-height: clamp(245px, 35dvh, 324px);
     padding: 8px 8px 0;
     border-radius: 20px;
   }
 
   .sceneTitle {
-    padding: 4px 12px;
+    padding: 4px 8px;
+    gap: 4px;
     font-size: 0.9rem;
   }
 
   .sceneTitle small {
     display: none;
+  }
+
+  .friendButton {
+    min-height: 190px;
+    width: 100%;
+    padding: 0 0 9px;
+  }
+
+  .touchTag {
+    gap: 3px;
+    min-height: 31px;
+    padding: 3px 7px;
+    font-size: 0.82rem;
+  }
+
+  .stageMainCharacterSpot {
+    display: none;
+  }
+
+  .turnStepBadge {
+    padding: 5px 9px;
+    font-size: 0.8rem;
   }
 
   .sceneRight {
@@ -685,7 +1038,7 @@
 
   .bubble {
     gap: 4px;
-    padding: 10px 12px;
+    padding: 8px 10px;
     border-width: 3px;
     border-radius: 18px;
   }
@@ -698,7 +1051,7 @@
   }
 
   .bubbleEnglish {
-    font-size: 1.15rem;
+    font-size: 1.08rem;
   }
 
   .bubbleJapanese {
@@ -706,45 +1059,53 @@
   }
 
   .bubbleHint {
-    padding: 4px 8px;
-    font-size: 0.8rem;
+    padding: 7px 10px;
+    font-size: 0.9rem;
   }
 
   .bubble .listenButton {
-    min-height: 36px;
-    padding: 4px 12px;
+    min-height: 44px;
+    padding: 4px 8px;
+    gap: 4px;
     font-size: 0.85rem;
   }
 
+  .bubbleFeedbackEn {
+    padding: 3px 6px;
+    font-size: 0.92rem;
+  }
+
   .visual {
-    padding: 4px 10px;
+    padding: 2px 8px;
     border-radius: 14px;
-    font-size: 1.8rem;
+    line-height: 1.25;
+    font-size: 1.5rem;
+  }
+
+  .pictureWords {
+    padding: 3px;
+  }
+
+  .pictureWords > div,
+  .pictureWords > span {
+    gap: 3px;
+    font-size: 0.81rem;
+  }
+
+  .pictureWords button {
+    width: clamp(42px, 12vw, 54px);
+    height: clamp(44px, 12vw, 54px);
+    font-size: 1.55rem;
   }
 
   .panel {
-    gap: 8px;
-    padding: 12px;
+    gap: 7px;
+    padding: 10px;
     border-radius: 20px;
   }
 
   .message {
     font-size: 0.95rem;
-  }
-
-  .choiceLead {
-    display: none;
-  }
-
-  .choices {
-    gap: 8px;
-  }
-
-  .choice {
-    min-height: 52px;
-    padding: 8px;
-    border-radius: 14px;
-    font-size: 1rem;
   }
 
   .listenButton,
@@ -768,12 +1129,6 @@
     font-size: 0.85rem;
   }
 
-  /* まちがえたあとのボタンは1行に収める */
-  .teachPanel .answerTools {
-    flex-wrap: nowrap;
-    align-items: center;
-  }
-
   .teachPanel .answerTools button {
     min-height: 46px;
     padding: 8px 12px;
@@ -784,6 +1139,22 @@
 
 /* 背の低いスマホ: まちがえたあとの「いえたよ！」まで1画面に入れる */
 @media (max-width: 720px) and (max-height: 700px) {
+  .scene {
+    min-height: 222px;
+  }
+
+  .friendButton {
+    min-height: 169px;
+  }
+
+  .startPanel {
+    gap: 6px;
+  }
+
+  .firstGoal {
+    font-size: 0.91rem;
+  }
+
   .teachLabel,
   .teachJapanese {
     font-size: 0.85rem;
@@ -809,6 +1180,8 @@
 
 .sceneTitleGroup {
   display: flex;
+  flex: 1;
+  justify-content: space-between;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
@@ -828,66 +1201,163 @@
   box-shadow: 0 3px 10px rgb(0 0 0 / 8%);
 }
 
-.choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
-  width: min(100%, 600px);
+.friendNameBadge[data-speaking="true"] {
+  background: #fff;
+  border-color: #fc6298;
 }
 
-.choice {
-  min-height: 48px;
-  padding: 10px 16px;
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: min(100%, 720px);
+}
+
+.choiceRow {
+  display: flex;
+  align-items: stretch;
   border: 2px solid #d6bcfa;
   border-radius: 16px;
   background: #faf5ff;
+  overflow: hidden;
+}
+
+.choicePlay,
+.choice {
+  min-height: 50px;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
   color: #3b2a4d;
   font-size: 1.05rem;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.15s ease;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
 }
 
+.choicePlay {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  border-left: 2px solid #e4d6f2;
+  color: #603d7d;
+}
+
+.choicePlay:hover:not(:disabled),
 .choice:hover:not(:disabled) {
-  border-color: #9f7aea;
-  background: #f3e8ff;
-  transform: translateY(-1px);
+  background: #ede1fc;
 }
 
-.sceneThumb {
-  position: relative;
+.stageWrap button:focus-visible {
+  outline: 3px solid #2269a4;
+  outline-offset: -3px;
 }
 
-.sceneProgressBadge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 94%);
-  border: 2px solid #ffd166;
-  color: #7a5b00;
-  font-size: 0.8rem;
-  font-weight: 900;
-  box-shadow: 0 3px 8px rgb(0 0 0 / 12%);
+.stageWrap button:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
-.sceneStars {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
+.finishedScene {
+  min-height: clamp(226px, 30dvh, 304px);
 }
 
-.sceneFriendTag {
-  justify-self: start;
-  margin-top: 4px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: #fff0f6;
-  color: #9c3668;
-  font-size: 0.8rem;
-  font-weight: 800;
+@media (max-width: 580px) {
+  .choices {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .reviewHeader {
+    justify-content: center;
+  }
+
+  .answerTools,
+  .realtimeMicRow,
+  .sceneTitleGroup {
+    gap: 6px;
+  }
+
+  .friendNameBadge {
+    font-size: 0.78rem;
+    padding: 3px 6px;
+  }
+
+  .realtimeMicButton {
+    gap: 4px;
+    padding: 6px 9px;
+    min-height: 50px;
+    font-size: 0.9rem;
+  }
+
+  .langModeSwitch {
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .langChip {
+    padding: 4px 8px;
+  }
+
+  .answerPanel {
+    gap: 8px;
+  }
+
+  .answerPanel .answerTools button {
+    gap: 4px;
+    padding: 6px 9px;
+    font-size: 0.9rem;
+  }
+
+  .choicePlay,
+  .choice {
+    min-height: 44px;
+    padding: 7px 10px;
+  }
+
+  .goalText {
+    font-size: 0.96rem;
+  }
+
+  .choice {
+    text-align: left;
+  }
+}
+
+@media (max-width: 360px) {
+  .sceneHeaderRow,
+  .sceneTitleGroup {
+    gap: 3px;
+  }
+
+  .friendNameBadge > span:not(.soundWaves),
+  .touchTag svg,
+  .sceneTitle span,
+  .answerPanel .answerTools svg,
+  .micWaveBars {
+    display: none;
+  }
+
+  .bubble .listenButton {
+    font-size: 0.8rem;
+    padding-inline: 5px;
+  }
+
+  .bubble .listenButton svg {
+    display: none;
+  }
+
+  .answerPanel .answerTools,
+  .realtimeMicRow {
+    gap: 4px;
+  }
+
+  .langChip,
+  .realtimeMicButton,
+  .answerPanel .answerTools button {
+    font-size: 0.84rem;
+    padding-inline: 5px;
+  }
 }

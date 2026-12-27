@@ -7,17 +7,19 @@ interface StartPanelProps {
   micEnabled: boolean;
   /** マイクを自動で入れるか(デモは、ボタンを押した1回だけ聞く) */
   autoListen: boolean;
+  firstGoal: string;
   onStart: () => void;
 }
 
-export function StartPanel({ description, friendName, micEnabled, autoListen, onStart }: StartPanelProps) {
+export function StartPanel({ description, friendName, micEnabled, autoListen, firstGoal, onStart }: StartPanelProps) {
   return (
     <div className={styles.startPanel}>
       <p className={styles.message}>{description}</p>
+      <p className={styles.firstGoal}>{firstGoal}</p>
       <p className={styles.voiceGuideSub}>
         {micEnabled
-          ? `ステージで かのはちゃんと ${friendName}に こえで はなしかけよう！${autoListen ? "" : " マイクの ボタンを おして はなしてね。"} わからないときは「I don't know」や「わからない」と いってね。`
-          : `ステージで かのはちゃんと ${friendName}と おはなししよう！ ボタンを えらんで こたえてね。`}
+          ? `${autoListen ? "マイクが はいったら" : "マイクを おして"} はなそう。こまったら「わからない」と いってね。`
+          : `${friendName}と おはなししよう。ボタンを えらんで こたえてね。`}
       </p>
       <button className={styles.nextButton} type="button" onClick={onStart}>
         おはなしを はじめる ▶

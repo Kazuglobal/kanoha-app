@@ -1,22 +1,23 @@
-import { Headphones, RotateCcw, Star } from "lucide-react";
+import { RotateCcw, Star } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
-import type { TaughtPhrase } from "../useEnglishTalk";
+import type { ReviewPhrase } from "../useEnglishTalk";
+import { ExampleLine, ReviewPanel } from "./ReviewPanel";
 import styles from "../englishTalk.module.css";
 
 interface DonePanelProps {
   stars: 1 | 2 | 3;
   score: { firstTry: number; total: number };
-  /** おてほんを見たターンのフレーズ(見なおし用) */
-  taught: readonly TaughtPhrase[];
-  /** 音を切ってあるとき(親の設定)は聞くボタンを出さない */
-  audioEnabled: boolean;
-  onListen: (text: string) => void;
+  review: readonly ReviewPhrase[];
+  tryItJa: string;
+  onListen?: (text: string) => void;
+  onStop: () => void;
   onRestart: () => void;
   listHref: Route;
 }
 
-export function DonePanel({ stars, score, taught, audioEnabled, onListen, onRestart, listHref }: DonePanelProps) {
+export function DonePanel({ stars, score, review, tryItJa, onListen, onStop, onRestart, listHref }: DonePanelProps) {
+  const practice = review.at(-1)?.practice;
   return (
     <div className={styles.donePanel}>
       <p className={styles.doneTitle}>おはなし できたね！</p>
@@ -26,36 +27,20 @@ export function DonePanel({ stars, score, taught, audioEnabled, onListen, onRest
         ))}
       </div>
       <p className={styles.message}>
-        さいしょで つたわった しつもん: {score.firstTry} / {score.total}
+        さいしょで つたわった ことば　{score.firstTry} / {score.total}
       </p>
 
-      {taught.length > 0 && (
-        <section className={styles.reviewBox} aria-label="きょう れんしゅうした ことば">
-          <h3 className={styles.reviewTitle}>きょう れんしゅうした ことば</h3>
-          <ul className={styles.reviewList}>
-            {taught.map((phrase) => (
-              <li key={phrase.turnId} className={styles.reviewItem}>
-                <div className={styles.reviewText}>
-                  <p className={styles.reviewEnglish} lang="en">
-                    {phrase.modelAnswer}
-                  </p>
-                  <p className={styles.reviewJapanese}>{phrase.modelAnswerJa}</p>
-                </div>
-                {audioEnabled && (
-                  <button
-                    className={styles.listenButton}
-                    type="button"
-                    onClick={() => onListen(phrase.modelAnswer)}
-                    aria-label={`${phrase.modelAnswer} を きく`}
-                  >
-                    <Headphones size={20} aria-hidden="true" /> きく
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <ReviewPanel phrases={review} onListen={onListen} onStop={onStop} />
+      <section className={styles.homePractice} aria-label="おうちで やってみよう">
+        <strong>おうちで やってみよう</strong>
+        <p>{tryItJa}</p>
+        {practice && (
+          <details onToggle={(event) => { if (!event.currentTarget.open) onStop(); }}>
+            <summary>いいかたの れいを みる</summary>
+            <ExampleLine english={practice.exampleEn} japanese={practice.exampleJa} onListen={onListen} />
+          </details>
+        )}
+      </section>
 
       <div className={styles.answerTools}>
         <button className={styles.saidButton} type="button" onClick={onRestart}>

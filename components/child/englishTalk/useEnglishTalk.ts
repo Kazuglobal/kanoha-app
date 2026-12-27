@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { soundManager } from "@/lib/audio/soundSystem";
 import { newRunId, postCheck, postTalkComplete, type CheckOutcome, type CheckResult } from "@/lib/englishTalk/checkClient";
-import { adaptTurn, type ChosenFruit, type FruitId } from "@/lib/englishTalk/context";
+import { adaptTurn, type ChosenFruit } from "@/lib/englishTalk/context";
+import { earnFriendHeart, friendGrowth, getFriendHearts } from "@/lib/englishTalk/friendship";
+import { getSceneTheme } from "@/lib/englishTalk/sceneThemes";
 import {
   answerTalk,
   currentTurnId,
@@ -26,7 +28,7 @@ import { recordEnglishTalkSceneClear } from "@/lib/englishTalk/progressStore";
 import { applyServerReward, recordCorrectAnswer } from "@/lib/rewards/rewardStore";
 import type { TalkMood } from "./TalkCharacter";
 import { TALK_FAILURE_MESSAGES, TALK_MESSAGES, TALK_PRAISE } from "./talkMessages";
-import { useTalkSpeech } from "./useTalkSpeech";
+import { useTalkSpeech, useTalkVoiceStatus } from "./useTalkSpeech";
 
 export interface TalkTeach {
   feedbackEn: string;
@@ -34,9 +36,34 @@ export interface TalkTeach {
   modelAnswerJa: string;
 }
 
-/** 終わったあとに見直す、おてほんを見たターンのフレーズ。 */
-export interface TaughtPhrase extends TalkTeach {
+/** その場で練習した教材だけを見直す。子どもの声や書き起こしは含めない。 */
+export interface ReviewPhrase {
   turnId: string;
+  prompt: string;
+  promptJa: string;
+  goalJa: string;
+  modelAnswer: string;
+  modelAnswerJa: string;
+  replyEn?: string;
+  replyJa?: string;
+  pencilColor?: "red" | "blue";
+  reaction?: "nod" | "sleepy";
+  replyVisual?: string;
+  quantity?: number;
+  practice?: CheckResult["practice"];
+}
+
+function reviewPhrase(target: PublicTalkTurn, result: CheckResult): ReviewPhrase | undefined {
+  const { modelAnswer, modelAnswerJa, replyEn, replyJa } = result.exchange ?? {
+    modelAnswer: result.modelAnswer, modelAnswerJa: result.modelAnswerJa, replyEn: undefined, replyJa: undefined,
+  };
+  if (!modelAnswer || !modelAnswerJa) return undefined;
+  const { id: turnId, prompt, promptJa, goalJa } = target;
+  return {
+    turnId, prompt, promptJa, goalJa, modelAnswer, modelAnswerJa, replyEn, replyJa,
+    pencilColor: result.exchange?.pencilColor, practice: result.practice,
+    reaction: result.exchange?.reaction, replyVisual: result.exchange?.replyVisual, quantity: result.exchange?.quantity,
+  };
 }
 
 export interface UseEnglishTalkOptions {
@@ -60,18 +87,26 @@ const SELF_REPORT_GAP_MS = 350;
  * - 1回目の正解でごほうびメーターを進め、終わったら ★(ヘルプ・おてほんで下がる)を記録する
  */
 export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options: UseEnglishTalkOptions = {}) {
-  const speech = useTalkSpeech(options.enableAudio !== false);
+  const speech = useTalkSpeech(options.enableAudio !== false, getSceneTheme(scene.id).friend);
+  const voiceStatus = useTalkVoiceStatus();
   const turnIds = useMemo(() => scene.turns.map(({ id }) => id), [scene]);
   const [state, setState] = useState<TalkState>(() => startTalk(turnIds));
   const [started, setStarted] = useState(false);
   const [teach, setTeach] = useState<TalkTeach | null>(null);
-  const [taught, setTaught] = useState<readonly TaughtPhrase[]>([]);
+  const [review, setReview] = useState<readonly ReviewPhrase[]>([]);
   const [showJapanese, setShowJapanese] = useState(false);
   const [lastHeard, setLastHeard] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [hearts, setHearts] = useState(0);
+  const [earned, setEarned] = useState(0);
+  const growth = useMemo(() => friendGrowth(hearts), [hearts]);
+  const heartsRef = useRef(0);
+  useEffect(() => {
+    heartsRef.current = getFriendHearts(childId);
+    setHearts(heartsRef.current);
+  }, [childId]);
   const [mood, setMood] = useState<TalkMood>("happy");
   const [checking, setChecking] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   const [voiceUnavailable, setVoiceUnavailable] = useState(false);
   const [chosenFruit, setChosenFruit] = useState<ChosenFruit | null>(null);
   // ログイン中は自動で聞く(今までどおり)。デモは、ボタンを押した1回の発話だけ聞く。
@@ -105,7 +140,7 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
 
   const activeTurnId = currentTurnId(state);
   const rawTurn: PublicTalkTurn | undefined = scene.turns.find(({ id }) => id === activeTurnId);
-  const fruitId = (chosenFruit?.singular ?? null) as FruitId | null;
+  const fruitId = chosenFruit?.singular ?? null;
   const turn = useMemo(() => (rawTurn ? adaptTurn(rawTurn, { fruit: fruitId }) : undefined), [rawTurn, fruitId]);
   const turnRef = useRef(turn);
   turnRef.current = turn;
@@ -115,24 +150,14 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
   }, [activeTurnId, scene.turns]);
 
   // 画面を離れたら、読み上げを止め、待っている答え合わせの結果(音・読み上げ)も出さない
+  const stopSpeech = speech.stop;
   useEffect(
     () => () => {
       runRef.current += 1;
-      speech.stop();
+      stopSpeech();
     },
-    [speech],
+    [stopSpeech],
   );
-
-  useEffect(() => {
-    const onStart = () => setSpeaking(true);
-    const onEnd = () => setSpeaking(false);
-    window.addEventListener("kanoha-coach-speaking-start", onStart);
-    window.addEventListener("kanoha-coach-speaking-end", onEnd);
-    return () => {
-      window.removeEventListener("kanoha-coach-speaking-start", onStart);
-      window.removeEventListener("kanoha-coach-speaking-end", onEnd);
-    };
-  }, []);
 
   // 最後のターンに答えた時点で ★ が決まる(「つぎへ」を押さずに離れても記録が残るよう、ここで記録する)。
   // ログイン中は サーバーにも 1 回の挑戦につき 1 回だけ送る(通信の失敗の送りなおしは postTalkComplete の中。
@@ -142,9 +167,10 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
   const runIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (state.phase !== "done" && !isLastStep) return;
-    recordEnglishTalkSceneClear(scene.id, talkStarsOf(state), childId);
-    if (!childId || clearSentRef.current) return;
+    if (clearSentRef.current) return;
     clearSentRef.current = true;
+    recordEnglishTalkSceneClear(scene.id, talkStarsOf(state), childId);
+    if (!childId) return;
     runIdRef.current ??= newRunId();
     void postTalkComplete({ childId, sceneId: scene.id, runId: runIdRef.current, outcomes: talkOutcomes(state) });
   }, [childId, isLastStep, scene.id, state]);
@@ -159,7 +185,8 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
   const begin = useCallback(() => {
     setStarted(true);
     setLastHeard(null);
-    speech.preload(scene.turns.map(({ prompt }) => prompt));
+    // 注文で質問が変わるときは、選んでいない果物の音声を作らない。
+    speech.preload(scene.turns.filter(({ id }) => id !== "shop-how-many").map(({ prompt }) => prompt));
     sayPrompt();
   }, [sayPrompt, scene.turns, speech]);
 
@@ -169,7 +196,7 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     if (following === stateRef.current) return;
     commit(following);
     const nextRaw = scene.turns.find(({ id }) => id === currentTurnId(following));
-    const nextFruit = (chosenFruitRef.current?.singular ?? null) as FruitId | null;
+    const nextFruit = chosenFruitRef.current?.singular ?? null;
     setTeach(null);
     setRepeatMisses(0);
     setShowJapanese(false);
@@ -177,7 +204,8 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     setMood("happy");
     setMessage(null);
     if (following.phase === "ask" && nextRaw) sayPrompt(adaptTurn(nextRaw, { fruit: nextFruit }));
-  }, [commit, sayPrompt, scene.turns]);
+    else speech.stop();
+  }, [commit, sayPrompt, scene.turns, speech]);
 
   /** 4択を開いた・4択で答えた = ヘルプ(★が少し下がる)。4択しか使えないときは、ふつうの答え方なので数えない。 */
   const noteHelp = useCallback(() => {
@@ -191,7 +219,7 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     commit(markHelp(stateRef.current));
     setShowJapanese(true);
     setMood("think");
-    setMessage(TALK_MESSAGES.japaneseHelp);
+    setMessage(null);
     void speech.speakJapanese(`${target.promptJa} ${target.answerHintJa}`);
   }, [commit, speech]);
 
@@ -207,35 +235,43 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     async (target: PublicTalkTurn, spoken: string, result: CheckResult, wasFirstTry: boolean) => {
       if (target.id === "shop-want") {
         const detected = detectChosenFruit(spoken);
-        if (detected) {
-          chosenFruitRef.current = detected;
-          setChosenFruit(detected);
-        }
+        chosenFruitRef.current = detected;
+        setChosenFruit(detected);
       }
+      // サーバーの判定で正解したときだけ。おさらいの正解も歓迎し、
+      // おてほんの反復・自己申告・再生・ハイタッチはここを通さない。
+      heartsRef.current = earnFriendHeart(childId, heartsRef.current);
+      setHearts(heartsRef.current);
+      setEarned((count) => count + 1);
       if (wasFirstTry) {
         // ログイン中はサーバーが数えた分だけを表示へ反映する。端末だけで数えるのは未ログイン(デモ)のとき。
         if (childId) applyServerReward(result.reward);
         else recordCorrectAnswer();
       }
-      setMood("celebrate");
-      setMessage(result.feedback ?? `${praiseWord()} ${TALK_MESSAGES.praise}`);
-      soundManager.playCorrect();
-      await speech.speakEnglish(praiseWord(), "celebrate");
+      const gentle = !!result.exchange?.reaction;
+      setMood(gentle ? "happy" : "celebrate");
+      setMessage(gentle ? "ちゃんと つたわったよ。" : result.feedback ?? TALK_MESSAGES.praise);
+      if (speech.enabled && !gentle) soundManager.playCorrect();
+      await speech.speakEnglish(result.exchange?.replyEn ?? praiseWord(), gentle ? "think" : "celebrate");
     },
     [childId, speech],
   );
 
   const handleWrong = useCallback(
     (target: PublicTalkTurn, result: CheckResult) => {
-      soundManager.playWrong();
+      if (speech.enabled) soundManager.playWrong();
       setMood("think");
       const modelAnswer = result.modelAnswer ?? "";
       const feedbackEn = buildCorrectiveFeedbackEn(modelAnswer, result.feedbackEn);
       const info: TalkTeach = { feedbackEn, modelAnswer, modelAnswerJa: result.modelAnswerJa ?? "" };
       setTeach(info);
       setRepeatMisses(0);
-      setTaught((list) => (list.some(({ turnId }) => turnId === target.id) ? list : [...list, { turnId: target.id, ...info }]));
-      setMessage(feedbackEn);
+      if (target.id === "shop-want") {
+        const exampleFruit = detectChosenFruit(modelAnswer);
+        chosenFruitRef.current = exampleFruit;
+        setChosenFruit(exampleFruit);
+      }
+      setMessage(null);
       void speech.speakEnglish(feedbackEn, "think");
     },
     [speech],
@@ -250,9 +286,9 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
       const spoken = text.trim();
       if (!spoken) return;
 
-      setLastHeard(spoken);
+      setLastHeard(mode === "voice" && target.id !== "greeting-name" ? spoken : null);
       // 「I don't know」「わからない」と言ったら日本語にして教える(不正解にはしない)
-      if (mode === "voice" && isDontKnowAnswer(spoken)) {
+      if (mode === "voice" && !target.practiceHelp && isDontKnowAnswer(spoken)) {
         askInJapanese();
         return;
       }
@@ -270,7 +306,8 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
         mode,
         ...(childId ? { childId } : {}),
         firstTry: wasFirstTry,
-        ...(chosenFruitRef.current ? { context: { fruit: chosenFruitRef.current.singular } } : {}),
+        includeExchange: true,
+        ...(target.id === "shop-how-many" ? { context: { fruit: chosenFruitRef.current?.singular ?? null } } : {}),
       });
       if (runRef.current !== run) return; // やり直したあとに届いた古い結果(フラグは restart が戻している)
       checkingRef.current = false;
@@ -289,6 +326,12 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
         return;
       }
 
+      const phrase = reviewPhrase(target, outcome.data);
+      if (phrase) {
+        setReview((list) => list.some((item) => item.turnId === phrase.turnId)
+          ? list.map((item) => item.turnId === phrase.turnId ? phrase : item)
+          : [...list, phrase]);
+      }
       commit(answerTalk(now, outcome.data.correct));
       if (outcome.data.correct) await handleCorrect(target, spoken, outcome.data, wasFirstTry);
       else handleWrong(target, outcome.data);
@@ -308,8 +351,8 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
         lastSelfReportRef.current = now;
       } else {
         const spoken = text.trim();
-        setLastHeard(spoken);
-        if (isDontKnowAnswer(spoken)) {
+        setLastHeard(target.id === "greeting-name" ? null : spoken);
+        if (!target.practiceHelp && isDontKnowAnswer(spoken)) {
           if (teach?.modelAnswerJa) {
             void speech.speakJapanese(`${teach.modelAnswerJa} 「${teach.modelAnswer}」って まねして いってみよう`);
           }
@@ -326,6 +369,11 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
             : await postCheck({ sceneId: scene.id, turnId: target.id, answer: text.trim(), mode: "repeat" });
         if (runRef.current !== run || stateRef.current.phase !== "teach") return;
         if (outcome && !outcome.ok) return showFailure(outcome);
+        if (outcome?.data.isDontKnow) {
+          if (teach) void speech.speakJapanese(teach.modelAnswerJa);
+          restartMic();
+          return;
+        }
         if (outcome && !outcome.data.correct) {
           const retry = teach?.modelAnswer
             ? `Almost! Try saying: ${teach.modelAnswer}`
@@ -336,16 +384,20 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
           void speech.speakEnglish(retry, "think");
           return;
         }
-        soundManager.playCorrect();
-        commit(repeatTalk(stateRef.current, true));
+        const line = review.find((item) => item.turnId === target.id);
+        const gentle = !!line?.reaction;
+        if (speech.enabled && !gentle) soundManager.playCorrect();
+        const repeated = repeatTalk(stateRef.current, true);
+        commit(repeated);
         restartMic();
-        setMood("celebrate");
-        setMessage(TALK_MESSAGES.repeatDone);
+        setMood(gentle ? "happy" : "celebrate");
+        setMessage(gentle ? "ちゃんと つたわったよ。" : TALK_MESSAGES.repeatDone);
+        if (repeated.phase === "correct" && line?.replyEn) void speech.speakEnglish(line.replyEn, gentle ? "think" : "celebrate");
       } finally {
         if (runRef.current === run) repeatingRef.current = false;
       }
     },
-    [commit, restartMic, scene.id, showFailure, speech, teach],
+    [commit, restartMic, review, scene.id, showFailure, speech, teach],
   );
 
   const restart = useCallback(() => {
@@ -360,7 +412,8 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     setChosenFruit(null);
     commit(startTalk(turnIds));
     setTeach(null);
-    setTaught([]);
+    setReview([]);
+    setEarned(0);
     setRepeatMisses(0);
     setShowJapanese(false);
     setLastHeard(null);
@@ -376,15 +429,20 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     totalTurns: scene.turns.length,
     started,
     teach,
-    taught,
+    review,
+    exchange: state.phase === "correct" ? review.find((item) => item.turnId === activeTurnId) : undefined,
     showJapanese,
     lastHeard,
     message,
     mood,
     checking,
-    speaking,
+    growth,
+    earned,
+    speaking: voiceStatus === "loading" || voiceStatus === "playing",
+    voiceStatus,
     audioEnabled: speech.enabled,
     speakEnglish: speech.speakEnglish,
+    speakSlowly: speech.speakSlowly,
     stopSpeech: speech.stop,
     listenMode,
     /** マイクを自動で入れるか(デモは常に false) */
@@ -403,6 +461,11 @@ export function useEnglishTalk(scene: PublicTalkScene, childId?: string, options
     begin,
     sayPrompt: () => sayPrompt(),
     askInJapanese,
+    hideJapanese: () => {
+      speech.stop();
+      setShowJapanese(false);
+      setMood("happy");
+    },
     noteHelp,
     answer,
     repeat,

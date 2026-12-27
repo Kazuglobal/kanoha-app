@@ -1,6 +1,6 @@
 "use client";
 
-import { Headphones, Volume2 } from "lucide-react";
+import { Headphones } from "lucide-react";
 import { REPEAT_TARGET, SELF_REPORT_AFTER_MISSES } from "@/lib/englishTalk/flow";
 import { RealtimeTalkMic } from "../RealtimeTalkMic";
 import type { TalkTeach } from "../useEnglishTalk";
@@ -55,10 +55,6 @@ export function TeachPanel({
 }: TeachPanelProps) {
   return (
     <div className={styles.teachPanel}>
-      <div className={styles.englishFeedbackBox} lang="en">
-        <Volume2 size={20} aria-hidden="true" />
-        <span>{teach.feedbackEn}</span>
-      </div>
       <p className={styles.teachLabel}>ただしい いいかた</p>
       <p className={styles.teachAnswer} lang="en">
         {teach.modelAnswer}

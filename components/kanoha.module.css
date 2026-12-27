@@ -3591,6 +3591,37 @@
   }
 }
 
+/* 英会話は相手の顔と発話、解答ボタンを同じ画面で見られるようにする。 */
+@media (max-width: 490px) {
+  .appScreen.talkScreen > .topbar {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+
+  .talkScreen .rewardExchangeActionLabel,
+  .talkScreen .dressUpButtonTextCol,
+  .talkScreen .brandText {
+    display: none;
+  }
+
+  .talkScreen .rewardMeterBadge,
+  .talkScreen .dressUpOpenButton,
+  .talkScreen .rewardExchangeOpenButton {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  .talkScreen .topActions {
+    gap: 4px;
+  }
+}
+
+.talkScreen .levelUpModalCard,
+.talkScreen .rewardModalCard {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
 @media (max-width: 900px) {
   .learningGrid > * {
     min-width: 0;
