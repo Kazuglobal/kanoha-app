@@ -8,6 +8,7 @@
  * - 発話中は「リップシンク（口パク）」イベントを発行し、キャラクターが生き生きとお喋り！
  */
 
+import type { TtsVoiceName } from "@/lib/ai/tts";
 import { getSharedAudioContext, installAudioUnlock } from "./audioUnlock";
 import { createBoundedCache } from "./ttsCache";
 
@@ -16,6 +17,16 @@ installAudioUnlock();
 /** 音声1件は数百KBあるので、直近の30件だけ覚える */
 const MAX_CACHED_VOICES = 30;
 const ttsAudioCache = createBoundedCache<string>(MAX_CACHED_VOICES);
+
+type OnAudible = (url: string, seconds: () => number) => void;
+
+type VoiceOptions = {
+  mood?: "happy" | "celebrate" | "think";
+  lang?: "ja" | "en";
+  voiceName?: TtsVoiceName;
+};
+
+const loading = new Map<string, Promise<string | null>>();
 
 let activeAudio: HTMLAudioElement | null = null;
 let activeSource: AudioBufferSourceNode | null = null;
@@ -33,6 +44,8 @@ export function stopCoachVoice(): void {
   playbackToken += 1;
   if (activeAudio) {
     activeAudio.onended = null;
+    activeAudio.onplay = null;
+    activeAudio.onplaying = null;
     activeAudio.onerror = null;
     activeAudio.pause();
     activeAudio.currentTime = 0;
@@ -90,7 +103,7 @@ export const ENCOURAGE_PHRASES = [
 /**
  * Web Audio API を用いた音声データ再生（ブラウザの autoplay 制限を確実に突破するフォールバック）
  */
-function playViaWebAudio(audioUrl: string, token: number): Promise<boolean> {
+function playViaWebAudio(audioUrl: string, token: number, onAudible?: OnAudible, speed = 1): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       const ctx = getSharedAudioContext();
@@ -111,9 +124,12 @@ function playViaWebAudio(audioUrl: string, token: number): Promise<boolean> {
         (audioBuffer) => {
           // デコード中に別の発話・停止があれば鳴らさない
           if (!isCurrent(token)) return resolve(true);
+          // サスペンドしたままの端末は再生開始や終了の通知が来ない。
+          if (onAudible && ctx.state !== "running") return resolve(false);
           try {
             const source = ctx.createBufferSource();
             source.buffer = audioBuffer;
+            if (speed !== 1) source.playbackRate.value = speed;
             source.connect(ctx.destination);
             activeSource = source;
 
@@ -123,14 +139,16 @@ function playViaWebAudio(audioUrl: string, token: number): Promise<boolean> {
               setSpeaking(false);
               resolve(true);
             };
+            const start = ctx.currentTime;
             source.start(0);
+            onAudible?.(audioUrl, () => (ctx.currentTime - start) * speed);
           } catch {
             setSpeaking(false);
             resolve(false);
           }
         },
         () => {
-          setSpeaking(false);
+          if (isCurrent(token)) setSpeaking(false);
           resolve(false);
         }
       );
@@ -147,15 +165,18 @@ function playViaWebAudio(audioUrl: string, token: number): Promise<boolean> {
  * - 鳴らせなかったときは false(呼び出し側がブラウザ読み上げに切り替えられる)。
  *   別の発話・停止で止めたときは、わざと止めたので true として扱う
  */
-function playAudio(audioUrl: string, token: number): Promise<boolean> {
+function playAudio(audioUrl: string, token: number, onAudible?: OnAudible, speed = 1): Promise<boolean> {
   return new Promise((done) => {
     if (!isCurrent(token)) return done(true);
+    let startTimer: number | undefined;
     const resolve = (played = true) => {
+      window.clearTimeout(startTimer);
       if (settlePending === resolve) settlePending = null;
       done(played);
     };
     settlePending = resolve;
     const audio = new Audio(audioUrl);
+    audio.playbackRate = speed;
     audio.volume = 1.0;
     activeAudio = audio;
     let fellBack = false;
@@ -163,16 +184,24 @@ function playAudio(audioUrl: string, token: number): Promise<boolean> {
     const fallBack = async () => {
       if (fellBack) return;
       fellBack = true;
+      window.clearTimeout(startTimer);
       audio.onended = null;
+      audio.onplay = null;
+      audio.onplaying = null;
       audio.onerror = null;
+      audio.pause();
       if (activeAudio === audio) activeAudio = null;
-      const ok = isCurrent(token) && (await playViaWebAudio(audioUrl, token));
+      const ok = isCurrent(token) && (await playViaWebAudio(audioUrl, token, onAudible, speed));
       if (!ok && isCurrent(token)) setSpeaking(false);
       resolve(ok || !isCurrent(token));
     };
 
     audio.onplay = () => {
-      setSpeaking(true);
+      if (isCurrent(token)) setSpeaking(true);
+    };
+    audio.onplaying = () => {
+      window.clearTimeout(startTimer);
+      if (isCurrent(token)) onAudible?.(audioUrl, () => audio.currentTime);
     };
 
     audio.onended = () => {
@@ -186,7 +215,19 @@ function playAudio(audioUrl: string, token: number): Promise<boolean> {
       void fallBack();
     };
 
-    const playPromise = audio.play();
+    // 一部端末では play() が保留のままになる。会話中は、音が鳴る前だけ待ち時間を制限する。
+    if (onAudible) {
+      startTimer = window.setTimeout(() => {
+        if (isCurrent(token) && activeAudio === audio) void fallBack();
+      }, 2600);
+    }
+    let playPromise: Promise<void>;
+    try {
+      playPromise = audio.play();
+    } catch {
+      void fallBack();
+      return;
+    }
     if (playPromise && typeof playPromise.catch === "function") {
       playPromise.catch(() => {
         console.warn("[CoachVoice] Audio autoplay prevented, trying WebAudio fallback");
@@ -209,52 +250,70 @@ export async function speakCoachVoice(
   await speakVoice(text, { mood });
 }
 
-/**
- * Gemini TTS で再生し、鳴らせたかどうかを返す(英会話れんしゅうは lang: "en")。
- * false のときは呼び出し側がブラウザの読み上げなどにフォールバックできる。
- */
+/** 先読みと「はじめる」が重なっても、同じ声の同じセリフは1回だけ取りに行く。 */
+function loadVoice(text: string, { mood = "happy", lang = "ja", voiceName = "Aoede" }: VoiceOptions) {
+  const key = [voiceName, lang, mood, text].join(":");
+  const cached = ttsAudioCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const pending = loading.get(key);
+  if (pending) return pending;
+  const request = requestVoice(text, { mood, lang, voiceName })
+    .then((url) => {
+      if (url) ttsAudioCache.set(key, url);
+      return url;
+    })
+    .finally(() => loading.delete(key));
+  loading.set(key, request);
+  return request;
+}
+
+async function requestVoice(text: string, { mood, lang, voiceName }: Required<VoiceOptions>): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch("/api/ai/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(lang === "ja" ? { text, mood, voiceName } : { text, mood, voiceName, lang }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.success && typeof data.audioDataUrl === "string" ? data.audioDataUrl : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/** 再生に失敗したら false。手動停止や交代の場合は、古い発話を再試行しない。 */
 export async function speakVoice(
   text: string,
-  {
-    mood = "happy",
-    lang = "ja",
-    silentFallback = false,
-  }: { mood?: "happy" | "celebrate" | "think"; lang?: "ja" | "en"; silentFallback?: boolean } = {}
+  options: VoiceOptions & { silentFallback?: boolean; onAudible?: OnAudible; waitMs?: number; slow?: boolean } = {},
 ): Promise<boolean> {
   stopCoachVoice();
   const token = playbackToken;
 
   if (!text || typeof window === "undefined") return false;
 
-  const cacheKey = lang === "ja" ? `${mood}:${text}` : `${lang}:${mood}:${text}`;
-  const cachedUrl = ttsAudioCache.get(cacheKey);
-  if (cachedUrl) {
-    return playAudio(cachedUrl, token);
-  }
+  const { silentFallback, waitMs, onAudible } = options;
+  const url = await new Promise<string | null>((resolve) => {
+    // 「つぎへ」で旧発話を取り消す。遅れた取得結果はキャッシュに残すだけで再生しない。
+    let timeout: number | undefined;
+    const stopWaiting = () => finish(null);
+    const finish = (result: string | null) => {
+      if (timeout !== undefined) window.clearTimeout(timeout);
+      if (settlePending === stopWaiting) settlePending = null;
+      resolve(result);
+    };
+    settlePending = stopWaiting;
+    if (waitMs !== undefined) timeout = window.setTimeout(stopWaiting, waitMs);
+    void loadVoice(text, options).then(finish);
+  });
 
-  try {
-    const res = await fetch("/api/ai/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        lang === "ja" ? { text, mood, voiceName: "Aoede" } : { text, mood, voiceName: "Aoede", lang }
-      ),
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.audioDataUrl) {
-        ttsAudioCache.set(cacheKey, data.audioDataUrl);
-        // 取得を待つ間に別の発話・停止があれば、古い音声は鳴らさない
-        return playAudio(data.audioDataUrl, token);
-      }
-      console.warn("[CoachVoice] TTS API returned non-success:", data.error);
-    } else {
-      console.warn("[CoachVoice] TTS endpoint HTTP status:", res.status);
-    }
-  } catch (err) {
-    console.warn("[CoachVoice] TTS fetch failed:", err);
-  }
+  if (!isCurrent(token)) return true;
+  if (url) return playAudio(url, token, onAudible, options.slow ? 0.77 : 1);
 
   // 呼び出し側（英会話ステージ等）が独自にブラウザ読み上げフォールバックを行う場合は、
   // 1200ms 後に kanoha-coach-speaking-end を誤発火させないようそのまま false を返す
@@ -312,53 +371,12 @@ export function preloadCoachVoices(phrases?: readonly string[]): void {
   const targetPhrases = phrases ?? [PRAISE_PHRASES[0], PRAISE_PHRASES[1], ENCOURAGE_PHRASES[0]];
   for (const text of targetPhrases) {
     const mood = text.includes("おしい") || text.includes("だいじょうぶ") ? "think" : "celebrate";
-    const cacheKey = `${mood}:${text}`;
-    if (!ttsAudioCache.has(cacheKey)) {
-      fetch("/api/ai/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, mood, voiceName: "Aoede" }),
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.success && data.audioDataUrl) {
-            ttsAudioCache.set(cacheKey, data.audioDataUrl);
-          }
-        })
-        .catch(() => {
-          // ignore preload failures
-        });
-    }
+    void loadVoice(text, { mood });
   }
 }
 
-/**
- * 任意のセリフ（日本語または英語）をバックグラウンドで事前キャッシュする
- */
-export function preloadVoice(
-  text: string,
-  {
-    mood = "happy",
-    lang = "ja",
-  }: { mood?: "happy" | "celebrate" | "think"; lang?: "ja" | "en" } = {}
-): void {
+/** 任意のセリフ（日本語または英語）を、再生時と同じ声で先読みする。 */
+export function preloadVoice(text: string, options: VoiceOptions = {}): void {
   if (typeof window === "undefined" || !text || process.env.NODE_ENV === "test") return;
-  const cacheKey = lang === "ja" ? `${mood}:${text}` : `${lang}:${mood}:${text}`;
-  if (ttsAudioCache.has(cacheKey)) return;
-  fetch("/api/ai/tts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(
-      lang === "ja" ? { text, mood, voiceName: "Aoede" } : { text, mood, voiceName: "Aoede", lang }
-    ),
-  })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((data) => {
-      if (data?.success && data.audioDataUrl) {
-        ttsAudioCache.set(cacheKey, data.audioDataUrl);
-      }
-    })
-    .catch(() => {
-      // ignore preload failures
-    });
+  void loadVoice(text, options);
 }

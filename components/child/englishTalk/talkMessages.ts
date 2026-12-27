@@ -7,7 +7,6 @@ export const TALK_PRAISE = ["Great job!", "Good!", "Nice!", "Perfect!", "Wonderf
 export const TALK_MESSAGES = {
   praise: "ばっちり つたわったよ！",
   repeatDone: "Great! じょうず！",
-  japaneseHelp: "にほんごに したよ！ きいてから えいごで はなしてみよう",
   needsEnglish: "にほんごだね！ えいごでは なんて いうかな？ ヒントも つかえるよ",
   unclear: "うまく ききとれなかったよ。もういちど いってみてね",
 } as const;

@@ -166,7 +166,7 @@ function EnglishTalkTile({ href }: { href: Route }) {
       <MessagesSquare size={32} className={styles.actionIcon} />
       <span>
         <strong>えいごで おはなし</strong>
-        <small>かのはちゃんと えいごで かいわしよう</small>
+        <small>あそびに さそう・おみせで たのむ・ききかえす</small>
       </span>
     </Link>
   );

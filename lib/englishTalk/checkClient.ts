@@ -3,6 +3,7 @@
  * 失敗の種類を分けて返すので、画面は「やすもう」「つながらなかった」を言い分けられる。
  */
 
+import type { TalkExchange, TalkPractice } from "@/lib/curriculum/englishTalkScenes";
 import type { SceneStars, TalkOutcome } from "./score";
 
 export type CheckMode = "choice" | "voice" | "repeat";
@@ -14,8 +15,9 @@ export interface CheckRequest {
   mode: CheckMode;
   childId?: string;
   firstTry?: boolean;
+  includeExchange?: boolean;
   /** 画面で問いが変わっているときの文脈(おみせで選んだ くだもの) */
-  context?: { fruit: string };
+  context?: { fruit: string | null };
 }
 
 export interface CheckResult {
@@ -26,6 +28,8 @@ export interface CheckResult {
   /** 聞き取れなかった(まちがいにはせず、もう一度言ってもらう) */
   unclear?: boolean;
   feedback?: string;
+  exchange?: TalkExchange;
+  practice?: TalkPractice;
   feedbackEn?: string;
   modelAnswer?: string;
   modelAnswerJa?: string;

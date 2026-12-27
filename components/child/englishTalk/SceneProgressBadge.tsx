@@ -3,7 +3,7 @@
 import { Star } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getEnglishTalkProgress, type SceneProgress } from "@/lib/englishTalk/progressStore";
-import styles from "./englishTalk.module.css";
+import styles from "./sceneList.module.css";
 
 /**
  * 場面の★。ログイン中の子はサーバーの記録(serverStars)、この端末の記録とくらべて高いほうを出す

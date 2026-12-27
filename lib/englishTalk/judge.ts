@@ -1,4 +1,4 @@
-import type { TalkScene, TalkTurn } from "@/lib/curriculum/englishTalkScenes";
+import type { TalkExchange, TalkScene, TalkTurn } from "@/lib/curriculum/englishTalkScenes";
 import { containsPhrase, coreTokens, matchesAccept, modelOverlap, phraseTokens } from "./match";
 import { canonicalize, classifyUtterance, normalizeEnglish } from "./normalize";
 import { isDontKnowAnswer } from "./dontKnow";
@@ -11,6 +11,8 @@ export { normalizeEnglish, normalizeSpokenEnglish } from "./normalize";
 /** クライアントへ渡すシーン(accept / modelAnswer を含めない)。 */
 export interface PublicTalkTurn {
   readonly id: string;
+  readonly goalJa: string;
+  readonly practiceHelp?: boolean;
   readonly prompt: string;
   readonly promptJa: string;
   readonly answerHintJa: string;
@@ -23,6 +25,7 @@ export interface PublicTalkScene {
   readonly title: string;
   readonly titleEn: string;
   readonly description: string;
+  readonly tryItJa: string;
   readonly emoji: string;
   readonly background: string;
   readonly turns: readonly PublicTalkTurn[];
@@ -39,6 +42,8 @@ export interface JudgeResult {
   unclear?: boolean;
   /** 4択のはずなのに、選択肢にない文字が来た */
   invalidChoice?: boolean;
+  /** 意味が反対の答えなど。自由回答でも AI で覆さない。 */
+  rejected?: boolean;
 }
 
 /** まねして言うとき、お手本の語がこの割合以上入っていること。 */
@@ -95,18 +100,41 @@ function judgeChoice(turn: TalkTurn, answer: string): JudgeResult {
   const normalized = normalizeEnglish(answer);
   const chosen = turn.choices.find((choice) => normalizeEnglish(choice) === normalized);
   if (!chosen) return { correct: false, invalidChoice: true };
-  return { correct: normalizeEnglish(chosen) === normalizeEnglish(turn.modelAnswer) };
+  return { correct: chosen === turn.modelAnswer || Boolean(turn.variants?.some((item) => item.modelAnswer === chosen)) };
+}
+
+function matchingVariant(turn: TalkTurn, spoken: readonly string[]) {
+  const exact = turn.variants?.find(({ phrases }) => phrases.some((phrase) => containsPhrase(spoken, phraseTokens(phrase))));
+  // 数の聞き違いを許す場合も、復習を別の数にしない（ate → eight、tree → three）。
+  if (exact || !turn.variants || (turn.id !== "greeting-age" && turn.id !== "shop-how-many")) return exact;
+  const extra = allowedExtra(turn);
+  return turn.variants.find(({ phrases }) => matchesAccept([phrases], spoken, extra));
+}
+
+/** 教材の4文と、演出用のデータだけ。音声の書き起こしや判定用の語句は含めない。 */
+export function exchangeFor(turn: TalkTurn, correctAnswer?: string): TalkExchange {
+  const variant = correctAnswer && turn.variants
+    ? matchingVariant(turn, canonicalize(classifyUtterance(correctAnswer).tokens))
+    : undefined;
+  const { modelAnswer, modelAnswerJa, replyEn, replyJa, pencilColor, quantity } = variant ?? turn;
+  const reaction = variant?.reaction ?? turn.reaction;
+  const replyVisual = variant?.replyVisual ?? turn.replyVisual;
+  return {
+    modelAnswer, modelAnswerJa, replyEn, replyJa,
+    ...(pencilColor && { pencilColor }), ...(quantity && { quantity }),
+    ...(reaction && { reaction }), ...(replyVisual && { replyVisual }),
+  };
 }
 
 /**
  * 答えの判定。
- * - choice: 選択肢の中のお手本だけが正解(選択肢にない文字は無効)
+ * - choice: 選択肢の中の、場面に合う返事だけが正解(選択肢にない文字は無効)
  * - voice : 日本語だけの答えは正解にせず英語で言ってもらう。英語(カタカナの外来語も)は accept に合えば正解
  * - repeat: voice に加えて、お手本の言い方に近いこと(1語だけでは正解にしない)
  */
 export function judgeTalk(turn: TalkTurn, answer: string, mode: JudgeMode): JudgeResult {
   if (mode === "choice") return judgeChoice(turn, answer);
-  if (isDontKnowAnswer(answer)) return { correct: false };
+  if (!turn.practiceHelp && isDontKnowAnswer(answer)) return { correct: false };
 
   const { kind, tokens } = classifyUtterance(answer);
   if (kind === "empty") return { correct: false, unclear: true };
@@ -118,10 +146,12 @@ export function judgeTalk(turn: TalkTurn, answer: string, mode: JudgeMode): Judg
   // 英語の中身がなく、日本語の言葉が主なとき(「It's いぬ」)は、まちがいにせず英語で言ってもらう
   if (kind === "mixed" && coreTokens(spoken).length === 0 && !nameMatch) return { correct: false, needsEnglish: true };
 
-  const matched = isNameTurn
-    ? nameMatch
-    : matchesAccept(turn.accept, spoken, allowedExtra(turn)) && !isRejected(turn, spoken);
+  if (isRejected(turn, spoken)) return { correct: false, rejected: true };
+  const variant = matchingVariant(turn, spoken);
+  const matchesShort = turn.shortAnswers?.some((phrase) => phraseTokens(phrase).join(" ") === spoken.join(" "));
+  const matched = isNameTurn ? nameMatch : variant || matchesShort || matchesAccept(turn.accept, spoken, allowedExtra(turn));
   if (!matched) return { correct: false };
+  if (mode === "repeat" && variant && variant.modelAnswer !== turn.modelAnswer) return { correct: false };
   if (mode === "repeat" && modelOverlap(turn.modelAnswer, spoken) < REPEAT_MIN_OVERLAP) return { correct: false };
   return { correct: true };
 }
@@ -144,10 +174,13 @@ export const toPublicScene = (scene: TalkScene): PublicTalkScene => ({
   title: scene.title,
   titleEn: scene.titleEn,
   description: scene.description,
+  tryItJa: scene.tryItJa,
   emoji: scene.emoji,
   background: scene.background,
   turns: scene.turns.map((turn) => ({
     id: turn.id,
+    goalJa: turn.goalJa,
+    ...(turn.practiceHelp ? { practiceHelp: true } : {}),
     prompt: turn.prompt,
     promptJa: turn.promptJa,
     answerHintJa: turn.answerHintJa,

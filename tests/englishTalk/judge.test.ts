@@ -103,11 +103,14 @@ describe("judgeTalkAnswer", () => {
     expect(judgeTalkAnswer(turn("park", "park-dog"), "   ")).toBe(false);
   });
 
-  it("has exactly one correct choice and the model answer passes in every turn", () => {
+  it("accepts the model answer and only the other replies explicitly offered for that situation", () => {
     for (const scene of TALK_SCENES) {
       for (const t of scene.turns) {
         const passing = t.choices.filter((choice) => judgeTalkAnswer(t, choice));
-        expect(passing, t.id).toEqual([t.modelAnswer]);
+        const valid = [t.modelAnswer, ...(t.variants ?? []).map((item) => item.modelAnswer)];
+        expect(passing, t.id).toEqual(t.choices.filter((choice) => valid.includes(choice)));
+        expect(passing, t.id).toContain(t.modelAnswer);
+        expect(passing.length, t.id).toBeLessThan(t.choices.length);
       }
     }
   });

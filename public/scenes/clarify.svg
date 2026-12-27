@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 240" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#91ceff"/><stop offset="1" stop-color="#e2dbff"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="240" fill="url(#sky)"/>
+  <g fill="#fff" opacity=".8">
+    <path d="M0 46Q27 18 51 43Q82 40 90 68H0Z"/>
+    <path d="M350 225Q351 193 388 194Q416 142 458 184Q470 181 480 186V240H350Z"/>
+    <path d="M0 195Q15 185 32 190Q60 161 83 194Q109 190 121 212H0Z"/>
+  </g>
+  <path d="M-10 148C124 63 165 198 96 178S132 277 217 154" fill="none" stroke="#6154ae" stroke-width="5" stroke-dasharray="9 12" stroke-linecap="round"/>
+  <path d="M139 110L353 46L265 202L218 150L196 177L198 141Z" fill="#706dcc" opacity=".24"/>
+  <path d="M134 102L351 40L260 193L214 142L192 170L193 134Z" fill="#fff"/>
+  <path d="M193 134L351 40L215 142L192 170Z" fill="#78a5e1"/>
+  <path d="M214 142L351 40L260 193Z" fill="#eaf5ff"/>
+  <path d="M192 170L214 142L229 159Z" fill="#5476bf"/>
+  <g fill="#ffe773">
+    <path d="M151 29L157 47L175 53L157 58L151 77L145 58L126 53L145 47Z"/>
+    <path d="M366 110L372 129L391 135L372 141L366 160L360 141L341 135L360 129Z"/>
+    <circle cx="405" cy="79" r="6"/><circle cx="293" cy="192" r="6"/>
+  </g>
+</svg>

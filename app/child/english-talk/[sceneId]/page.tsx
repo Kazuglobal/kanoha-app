@@ -23,9 +23,9 @@ export default async function EnglishTalkScenePage({
   const settings = childId ? await loadTalkSettings(childId) : undefined;
 
   return (
-    <div className={`${styles.childShell} ${styles.appScreen}`}>
+    <div className={`${styles.childShell} ${styles.appScreen} ${styles.talkScreen}`}>
       <ChildHeader childId={childId} />
-      <EnglishTalkStage scene={toPublicScene(scene)} childId={childId} settings={settings} />
+      <EnglishTalkStage key={`${childId ?? "demo"}:${scene.id}`} scene={toPublicScene(scene)} childId={childId} settings={settings} />
     </div>
   );
 }

@@ -118,6 +118,8 @@ export function RealtimeTalkMic({
     onListeningChange?.(isListening);
   }, [isListening, onListeningChange]);
 
+  useEffect(() => () => onListeningChange?.(false), [onListeningChange]);
+
   const clearTimers = useCallback(() => {
     if (silenceTimerRef.current !== null) {
       window.clearTimeout(silenceTimerRef.current);
@@ -706,6 +708,14 @@ export function RealtimeTalkMic({
     startRecognition(nextLang, true);
   };
 
+  const micLabel = characterSpeaking
+    ? "あいての こえを ききています（タップで すぐ はなす）"
+    : !isListening
+      ? "こえで こたえる（タップでマイクON）"
+      : liveTranscript
+        ? "はなしおわったら じどうで おくるよ（タップで すぐ おくる）"
+        : "マイクON・そのまま こえで はなしてね";
+
   return (
     <div className={styles.realtimeMicBox}>
       <div className={styles.realtimeMicRow}>
@@ -715,11 +725,12 @@ export function RealtimeTalkMic({
           disabled={disabled}
           className={`${styles.realtimeMicButton} ${isListening ? styles.realtimeMicActive : ""}`}
           aria-pressed={isListening}
+          aria-label={micLabel}
         >
           {characterSpeaking ? (
             <>
               <Volume2 size={22} aria-hidden="true" />
-              <span>あいての こえを ききています（タップで すぐ はなす）</span>
+              <span>すぐ はなす</span>
             </>
           ) : isListening ? (
             <>
@@ -730,16 +741,12 @@ export function RealtimeTalkMic({
                 <span />
               </span>
               <Mic size={22} aria-hidden="true" />
-              <span>
-                {liveTranscript
-                  ? "はなしおわったら じどうで おくるよ（タップで すぐ おくる）"
-                  : "マイクON・そのまま こえで はなしてね！"}
-              </span>
+              <span>{liveTranscript ? "すぐ おくる" : "はなしてね"}</span>
             </>
           ) : (
             <>
               <MicOff size={22} aria-hidden="true" />
-              <span>こえで こたえる（タップでマイクON）</span>
+              <span>こえで こたえる</span>
             </>
           )}
         </button>
@@ -749,17 +756,21 @@ export function RealtimeTalkMic({
             type="button"
             className={`${styles.langChip} ${recognitionLang === "en-US" ? styles.langChipActive : ""}`}
             onClick={() => handleLangSwitch("en-US")}
+            aria-pressed={recognitionLang === "en-US"}
+            aria-label="えいごで はなす"
             disabled={disabled}
           >
-            🇺🇸 えいごで はなす
+            えいご
           </button>
           <button
             type="button"
             className={`${styles.langChip} ${recognitionLang === "ja-JP" ? styles.langChipActive : ""}`}
             onClick={() => handleLangSwitch("ja-JP")}
+            aria-pressed={recognitionLang === "ja-JP"}
+            aria-label="にほんごで はなす（わからない など）"
             disabled={disabled}
           >
-            🇯🇵 にほんご（わからない など）
+            にほんご
           </button>
         </div>
       </div>

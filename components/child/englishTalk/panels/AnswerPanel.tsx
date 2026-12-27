@@ -1,7 +1,7 @@
 "use client";
 
-import { HelpCircle, Languages } from "lucide-react";
-import { useState } from "react";
+import { HelpCircle, Languages, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { RealtimeTalkMic } from "../RealtimeTalkMic";
 import styles from "../englishTalk.module.css";
 
@@ -11,7 +11,7 @@ interface AnswerPanelProps {
   /** おみせで選んだ くだもの(問いが変わっているとき。聞き取りの文脈) */
   fruit: string | null;
   choices: readonly string[];
-  hintJa: string | null;
+  japanese: { promptJa: string; answerHintJa: string } | null;
   disabled: boolean;
   characterSpeaking: boolean;
   /** 親の設定で声のこたえがオンか。オフならマイクを出さず、4択だけにする */
@@ -29,6 +29,7 @@ interface AnswerPanelProps {
   onListeningChange: (listening: boolean) => void;
   onInterruptSpeech: () => void;
   onAnswer: (text: string, mode: "voice" | "choice") => void;
+  onListen?: (text: string) => void;
   onJapanese: () => void;
 }
 
@@ -38,7 +39,7 @@ export function AnswerPanel({
   turnId,
   fruit,
   choices,
-  hintJa,
+  japanese,
   disabled,
   characterSpeaking,
   micEnabled,
@@ -51,14 +52,26 @@ export function AnswerPanel({
   onListeningChange,
   onInterruptSpeech,
   onAnswer,
+  onListen,
   onJapanese,
 }: AnswerPanelProps) {
   const [showChoices, setShowChoices] = useState(false);
   const choicesForced = !micEnabled || voiceFailed;
   const choicesVisible = showChoices || choicesForced;
+  const choicesRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (choicesVisible) choicesRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [choicesVisible]);
 
   return (
     <div className={styles.answerPanel}>
+      {japanese && (
+        <div className={styles.bubbleHint} role="status">
+          <p>{japanese.promptJa}</p>
+          <p>💡 {japanese.answerHintJa}</p>
+        </div>
+      )}
       {micEnabled && (
         <RealtimeTalkMic
           key={micKey}
@@ -77,8 +90,8 @@ export function AnswerPanel({
       )}
 
       <div className={styles.answerTools}>
-        <button className={styles.japaneseButton} type="button" onClick={onJapanese} disabled={disabled}>
-          <Languages size={20} aria-hidden="true" /> えいごが わからない（にほんごに して）
+        <button className={styles.japaneseButton} type="button" onClick={onJapanese} disabled={disabled} aria-expanded={!!japanese}>
+          <Languages size={20} aria-hidden="true" /> {japanese ? "にほんごを とじる" : "にほんごに して"}
         </button>
         {!choicesForced && (
           <button
@@ -90,28 +103,39 @@ export function AnswerPanel({
             }}
             disabled={disabled}
             aria-expanded={showChoices}
+            aria-label={showChoices ? "こたえの ヒントを とじる" : "こたえの ヒント（えらんで こたえる）"}
           >
             <HelpCircle size={20} aria-hidden="true" />{" "}
-            {showChoices ? "こたえの ヒントを とじる" : "こたえの ヒント（えらんで こたえる）"}
+            {showChoices ? "ヒントを とじる" : "えらんで こたえる"}
           </button>
         )}
       </div>
 
-      {hintJa && <p className={styles.bubbleHint}>💡 {hintJa}</p>}
-
       {choicesVisible && (
-        <div className={styles.choices} role="group" aria-label="こたえの ヒント せんたくし">
+        <div ref={choicesRef} className={styles.choices} role="group" aria-label="こたえの ヒント せんたくし">
           {choices.map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              className={styles.choice}
-              disabled={disabled}
-              lang="en"
-              onClick={() => onAnswer(choice, "choice")}
-            >
-              {choice}
-            </button>
+            <div key={choice} className={styles.choiceRow}>
+              <button
+                type="button"
+                className={styles.choice}
+                disabled={disabled}
+                lang="en"
+                onClick={() => onAnswer(choice, "choice")}
+              >
+                {choice}
+              </button>
+              {onListen && (
+                <button
+                  className={styles.choicePlay}
+                  type="button"
+                  disabled={disabled}
+                  aria-label={`${choice} を きく`}
+                  onClick={() => onListen(choice)}
+                >
+                  <Volume2 size={21} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
