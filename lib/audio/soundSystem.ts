@@ -85,12 +85,10 @@ class SoundManager {
     if (typeof window === "undefined") return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.settings));
-      window.dispatchEvent(
-        new CustomEvent("kanoha-sound-change", { detail: this.settings })
-      );
     } catch {
-      // ignore
+      // ストレージを使えないときも、今の画面の音は切り替える。
     }
+    window.dispatchEvent(new CustomEvent("kanoha-sound-change", { detail: this.getSettings() }));
   }
 
   public getSettings(): SoundSettings {

@@ -6,14 +6,10 @@ import { soundManager, type SoundSettings } from "@/lib/audio/soundSystem";
 import styles from "@/components/kanoha.module.css";
 
 export function SoundToggleButton() {
-  const [settings, setSettings] = useState<SoundSettings>(() => {
-    if (typeof window !== "undefined") {
-      return soundManager.getSettings();
-    }
-    return { bgmEnabled: true, seEnabled: true };
-  });
+  const [settings, setSettings] = useState<SoundSettings>({ bgmEnabled: true, seEnabled: true });
 
   useEffect(() => {
+    setSettings(soundManager.getSettings());
     const handleSoundChange = (e: Event) => {
       const customEvent = e as CustomEvent<SoundSettings>;
       if (customEvent.detail) {

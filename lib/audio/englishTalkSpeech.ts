@@ -1,171 +1,141 @@
 "use client";
 
+import type { TtsVoiceName } from "@/lib/ai/tts";
+import type { FriendId } from "@/lib/englishTalk/sceneThemes";
 import { preloadVoice, speakVoice, stopCoachVoice } from "./coachSpeech";
+import { getTalkVoiceStatus, setTalkVoiceStatus, syllableOpening, waveEnvelope } from "./talkVoiceMotion";
 
-type Mood = "happy" | "celebrate" | "think";
+export type TalkVoiceMood = "happy" | "celebrate" | "think";
+type Language = "ja" | "en";
 
-const emit = (name: "kanoha-coach-speaking-start" | "kanoha-coach-speaking-end") => {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(name));
-  }
+const VOICES: Record<FriendId, { name: TtsVoiceName; pitch: number }> = {
+  fuwari: { name: "Aoede", pitch: 1.16 },
+  hinata: { name: "Aoede", pitch: 1.08 },
+  mia: { name: "Kore", pitch: 1.12 },
+  riku: { name: "Puck", pitch: 1.02 },
 };
 
-let talkSpeechGen = 0;
+let generation = 0;
+let cancelBrowser: (() => void) | undefined;
 
-/** Gemini TTS が使えない端末向け: ブラウザの読み上げ(en-US / ja-JP)。口パクのイベントも出す。 */
-function speakWithBrowser(text: string, lang: "en-US" | "ja-JP" = "en-US", gen = talkSpeechGen): Promise<void> {
+function emitSpeaking(started: boolean) {
+  window.dispatchEvent(new CustomEvent(started ? "kanoha-coach-speaking-start" : "kanoha-coach-speaking-end"));
+}
+
+/** ブラウザの読み上げ。終了イベントが届かない場合も、長い日本語ヒントを途中で切らない。 */
+function speakWithBrowser(text: string, lang: Language, friend: FriendId, gen: number, slow: boolean): Promise<boolean> {
   const synth = window.speechSynthesis;
-  if (!synth || typeof SpeechSynthesisUtterance === "undefined") return Promise.resolve();
-  try {
-    synth.cancel();
-  } catch {
-    // ignore cancel errors
-  }
+  if (!synth || typeof SpeechSynthesisUtterance === "undefined") return Promise.resolve(false);
   return new Promise((resolve) => {
-    if (gen !== talkSpeechGen) return resolve();
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang;
-    utterance.rate = lang === "en-US" ? 0.88 : 0.96;
-    const prefix = lang === "en-US" ? "en" : "ja";
+    const line = new SpeechSynthesisUtterance(text);
+    line.lang = lang === "en" ? "en-US" : "ja-JP";
+    line.rate = slow ? 0.66 : lang === "en" ? 0.86 : 0.94;
+    line.pitch = VOICES[friend].pitch;
     const voices = synth.getVoices?.() ?? [];
-    const voice = voices.find((v) => v.lang?.toLowerCase().startsWith(prefix));
-    if (voice) utterance.voice = voice;
+    const voice = voices.find((v) => v.lang?.replace("_", "-").toLowerCase() === line.lang.toLowerCase())
+      ?? voices.find((v) => v.lang?.toLowerCase().startsWith(lang));
+    if (voice) line.voice = voice;
 
+    let started = false;
     let settled = false;
-    let startedAt = 0;
-    let pollTimer: number | null = null;
-    let startCheckTimer: number | null = null;
-
-    const cleanup = () => {
-      if (pollTimer !== null) {
-        window.clearInterval(pollTimer);
-        pollTimer = null;
-      }
-      if (startCheckTimer !== null) {
-        window.clearTimeout(startCheckTimer);
-        startCheckTimer = null;
-      }
+    let lastWord = 0;
+    const begin = () => {
+      if (settled || started || gen !== generation) return;
+      started = true;
+      lastWord = performance.now();
+      emitSpeaking(true);
+      setTalkVoiceStatus("playing", (shape) => syllableOpening((performance.now() - lastWord) / (slow ? 1300 : 1000), shape));
     };
-
-    const finish = () => {
+    const finish = (spoken: boolean) => {
       if (settled) return;
       settled = true;
-      cleanup();
-      if (gen === talkSpeechGen) {
-        emit("kanoha-coach-speaking-end");
-      }
-      resolve();
+      window.clearInterval(check);
+      line.onstart = line.onend = line.onerror = line.onboundary = null;
+      cancelBrowser = undefined;
+      if (started) emitSpeaking(false);
+      resolve(spoken);
     };
-
-    // ブラウザの speechSynthesis が onend を発火しないケースや音声エンジン未搭載環境への安全対策
-    const maxWaitMs = Math.min(2800, Math.max(1200, text.length * 80));
-    const safetyTimer = window.setTimeout(finish, maxWaitMs);
-
-    // 600ms 経っても onstart も speaking も始まらない場合は即座に終了してマイクを解放する
-    startCheckTimer = window.setTimeout(() => {
-      if (!settled && startedAt === 0 && !synth.speaking && !synth.pending) {
-        window.clearTimeout(safetyTimer);
-        finish();
-      }
-    }, 600);
-
-    utterance.onstart = () => {
-      if (gen !== talkSpeechGen) {
-        window.clearTimeout(safetyTimer);
-        finish();
-        return;
-      }
-      startedAt = Date.now();
-      emit("kanoha-coach-speaking-start");
+    const cancel = () => {
+      finish(false);
+      try { synth.cancel(); } catch { /* 未対応 */ }
     };
-    utterance.onend = () => {
-      window.clearTimeout(safetyTimer);
-      finish();
-    };
-    utterance.onerror = () => {
-      window.clearTimeout(safetyTimer);
-      finish();
-    };
-
-    // Windows Chrome 等で onend が発火しないバグ対策: speaking 状態を監視して話し終えたら即解放する
-    pollTimer = window.setInterval(() => {
-      if (settled) return;
-      if (gen !== talkSpeechGen) {
-        window.clearTimeout(safetyTimer);
-        finish();
-        return;
-      }
-      if (startedAt > 0 && !synth.speaking && !synth.pending && Date.now() - startedAt > 200) {
-        window.clearTimeout(safetyTimer);
-        finish();
-      }
+    cancelBrowser = cancel;
+    const issued = performance.now();
+    const deadline = Math.max(5500, text.length * (lang === "ja" ? 340 : slow ? 230 : 170) + 2500);
+    const check = window.setInterval(() => {
+      const now = performance.now();
+      if (gen !== generation || now - issued > deadline) return cancel();
+      if (!started && synth.speaking) begin();
+      if (!started && now - issued > 2000) return cancel();
+      if (started && !synth.speaking && !synth.pending && now - lastWord > 300) finish(true);
     }, 150);
-
-    try {
-      synth.speak(utterance);
-    } catch {
-      window.clearTimeout(safetyTimer);
-      finish();
-    }
+    line.onstart = begin;
+    line.onboundary = () => {
+      begin();
+      lastWord = performance.now();
+    };
+    line.onend = () => finish(true);
+    line.onerror = () => finish(false);
+    try { synth.speak(line); } catch { finish(false); }
   });
 }
 
-/** かのはちゃんが英語のセリフを話す(Gemini TTS → だめならブラウザ読み上げ)。 */
-export async function speakTalkEnglish(text: string, mood: Mood = "happy"): Promise<void> {
-  if (typeof window === "undefined") return;
+function cancelPlayback() {
+  generation++;
+  cancelBrowser?.();
   stopCoachVoice();
-  talkSpeechGen += 1;
-  const gen = talkSpeechGen;
-  emit("kanoha-coach-speaking-start");
+}
+
+async function speakLine(text: string, lang: Language, mood: TalkVoiceMood, friend: FriendId, slow = false) {
+  if (typeof window === "undefined" || !text.trim()) return;
+  const retry = getTalkVoiceStatus() === "unavailable";
+  cancelPlayback();
+  const gen = generation;
+  setTalkVoiceStatus("loading");
+  let played = false;
   try {
-    const played = await speakVoice(text, { mood, lang: "en", silentFallback: true });
-    if (gen !== talkSpeechGen) return;
-    if (!played) await speakWithBrowser(text, "en-US", gen);
-  } finally {
-    if (gen === talkSpeechGen) {
-      emit("kanoha-coach-speaking-end");
+    // タップの直後しか鳴らせない端末で、再試行のときは通信より先に声を出す。
+    if (retry) {
+      played = await speakWithBrowser(text, lang, friend, gen, slow).catch(() => false);
+      if (played || gen !== generation) return;
     }
+    played = await speakVoice(text, {
+      mood, lang, voiceName: VOICES[friend].name, silentFallback: true, slow,
+      // 通信が遅いときも、端末に声があれば子どもを待たせない。
+      waitMs: window.speechSynthesis?.getVoices?.().some((v) => v.lang?.toLowerCase().startsWith(lang))
+        ? 2200 : 9500,
+      onAudible: (url, seconds) => {
+        if (gen !== generation) return;
+        const read = waveEnvelope(url) ?? syllableOpening;
+        setTalkVoiceStatus("playing", (shape) => read(seconds(), shape));
+      },
+    }).catch(() => false);
+    if (gen === generation && !played && !retry) played = await speakWithBrowser(text, lang, friend, gen, slow);
+  } catch {
+    // 読み上げに対応しないブラウザでも、画面の会話とマイクを続けられる。
+  } finally {
+    if (gen === generation) setTalkVoiceStatus(played ? "idle" : "unavailable");
   }
 }
 
-/** 英語が分からないときの日本語の聞きなおし(かのはちゃんの日本語ボイス)。 */
-export async function speakTalkJapanese(text: string): Promise<void> {
-  if (typeof window === "undefined") return;
-  stopCoachVoice();
-  talkSpeechGen += 1;
-  const gen = talkSpeechGen;
-  emit("kanoha-coach-speaking-start");
-  try {
-    const played = await speakVoice(text, { mood: "think", silentFallback: true });
-    if (gen !== talkSpeechGen) return;
-    if (!played) await speakWithBrowser(text, "ja-JP", gen);
-  } finally {
-    if (gen === talkSpeechGen) {
-      emit("kanoha-coach-speaking-end");
-    }
-  }
+export function speakTalkEnglish(text: string, mood: TalkVoiceMood = "happy", friend: FriendId = "fuwari", slow = false) {
+  return speakLine(text, "en", mood, friend, slow);
+}
+
+export function speakTalkJapanese(text: string, friend: FriendId = "fuwari") {
+  return speakLine(text, "ja", "think", friend);
 }
 
 export function stopTalkSpeech(): void {
-  talkSpeechGen += 1;
-  stopCoachVoice();
-  if (typeof window !== "undefined") {
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      // ignore
-    }
-    emit("kanoha-coach-speaking-end");
-  }
+  if (typeof window === "undefined") return;
+  cancelPlayback();
+  setTalkVoiceStatus("idle");
 }
 
-
-/** シーン開始時に英語の質問セリフと褒め言葉をバックグラウンドで事前ロードし、再生遅延をゼロにする。 */
-export function preloadTalkSceneSpeech(prompts: readonly string[]): void {
+/** 始める前には呼ばない。答え次第で変わるセリフは先読みしない。 */
+export function preloadTalkSceneSpeech(prompts: readonly string[], friend: FriendId = "fuwari"): void {
   if (typeof window === "undefined" || process.env.NODE_ENV === "test") return;
   for (const prompt of prompts) {
-    preloadVoice(prompt, { mood: "happy", lang: "en" });
+    preloadVoice(prompt, { mood: "happy", lang: "en", voiceName: VOICES[friend].name });
   }
-  preloadVoice("Great job!", { mood: "celebrate", lang: "en" });
 }
