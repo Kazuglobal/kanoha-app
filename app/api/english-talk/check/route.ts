@@ -3,9 +3,9 @@ import { getAiProvider } from "@/lib/ai";
 import { costLimitsFromEnv } from "@/lib/ai/costGuard";
 import { englishTalkJudgeSchema, TEXT_LIMITS } from "@/lib/ai/schemas";
 import { reserveAiUsage } from "@/lib/ai/usage";
-import { getTalkTurn, type TalkTurn } from "@/lib/curriculum/englishTalkScenes";
+import { getTalkScene, type TalkExchange, type TalkPractice, type TalkTurn } from "@/lib/curriculum/englishTalkScenes";
 import { adaptTurn, FRUIT_IDS } from "@/lib/englishTalk/context";
-import { buildCorrectiveFeedbackEn, isDontKnowAnswer, judgeTalk } from "@/lib/englishTalk/judge";
+import { buildCorrectiveFeedbackEn, exchangeFor, isDontKnowAnswer, judgeTalk } from "@/lib/englishTalk/judge";
 import { classifyUtterance } from "@/lib/englishTalk/normalize";
 import type { RewardState } from "@/lib/rewards/rewardLogic";
 import { recordEnglishTalkClear } from "@/lib/rewards/serverRewards";
@@ -24,6 +24,8 @@ const schema = z.object({
   childId: uuid.optional().nullable(),
   /** そのターンを1回目でできたという端末の申告。信頼はせず、実際の上限は サーバーの 子ども×ターン×日 に1回(reward_claims) */
   firstTry: z.boolean().optional(),
+  /** こたえた後の会話と復習用。従来の答え合わせ・まねの判定では返さない。 */
+  includeExchange: z.boolean().optional(),
   /** 画面で問いが変わっているとき(おみせで選んだ くだもの)の文脈。決まった ID だけ受け取る */
   context: z.object({ fruit: z.enum(FRUIT_IDS).nullish() }).optional(),
 });
@@ -40,6 +42,8 @@ export interface EnglishTalkCheckResult {
   /** 聞き取れなかった(記号だけ・書き起こしの印だけ)。まちがいにはせず、もう一度言ってもらう */
   unclear?: boolean;
   feedback?: string;
+  exchange?: TalkExchange;
+  practice?: TalkPractice;
   /** まちがえたときに英語で即座に返すフィードバックセリフ */
   feedbackEn?: string;
   /** まちがえたときだけ返す(正しい言い方を教える) */
@@ -65,27 +69,34 @@ export async function POST(request: Request) {
     return apiError("Too many requests", 429);
   }
 
-  const turn = getTalkTurn(sceneId, turnId);
-  if (!turn) return apiError("Turn not found", 404);
+  const scene = getTalkScene(sceneId);
+  const turn = scene?.turns.find(({ id }) => id === turnId);
+  if (!scene || !turn) return apiError("Turn not found", 404);
 
-  if (mode === "voice" && isDontKnowAnswer(answer)) {
+  const judged = judgeTalk(turn, answer, mode);
+  if (mode !== "choice" && !judged.correct && isDontKnowAnswer(answer)) {
     return apiSuccess<EnglishTalkCheckResult>({ correct: false, isDontKnow: true });
   }
 
-  const judged = judgeTalk(turn, answer, mode);
   if (judged.invalidChoice) return apiError("Invalid choice");
 
   const claim = { childId, sceneId, turnId, rewardable: firstTry === true && mode !== "repeat" };
-  if (judged.correct) return apiSuccess<EnglishTalkCheckResult>(await withReward({ correct: true }, claim));
+  const exchange = parsed.data.includeExchange && mode !== "repeat" ? {
+    exchange: exchangeFor(turn, judged.correct ? answer : undefined),
+    ...(turn === scene.turns.at(-1) ? { practice: scene.practice } : {}),
+  } : {};
+  if (judged.correct) return apiSuccess<EnglishTalkCheckResult>(await withReward({ correct: true, ...exchange }, claim));
   if (judged.needsEnglish) return apiSuccess<EnglishTalkCheckResult>({ correct: false, needsEnglish: true });
   if (judged.unclear) return apiSuccess<EnglishTalkCheckResult>({ correct: false, unclear: true });
 
-  const askAi = mode === "voice" && Boolean(childId) && turn.aiJudge === true && classifyUtterance(answer).kind === "english";
+  const askAi = mode === "voice" && Boolean(childId) && turn.aiJudge === true &&
+    !judged.rejected && classifyUtterance(answer).kind === "english";
   const aiCorrect = askAi ? await judgeWithAi(childId!, adaptTurn(turn, context), answer) : null;
-  if (aiCorrect) return apiSuccess<EnglishTalkCheckResult>(await withReward(aiCorrect, claim));
+  if (aiCorrect) return apiSuccess<EnglishTalkCheckResult>(await withReward({ ...aiCorrect, ...exchange }, claim));
 
   return apiSuccess<EnglishTalkCheckResult>({
     correct: false,
+    ...exchange,
     ...(mode === "voice" ? { feedbackEn: buildCorrectiveFeedbackEn(turn) } : {}),
     modelAnswer: turn.modelAnswer,
     modelAnswerJa: turn.modelAnswerJa,

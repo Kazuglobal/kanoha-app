@@ -54,6 +54,20 @@ describe("POST /api/english-talk/check", () => {
     expect(json.data).toEqual({ correct: true });
   });
 
+  it("応用例は最後の応答のときだけ、まねの判定には含めない", async () => {
+    const earlier = await check({
+      sceneId: "borrow", turnId: "borrow-pencil", answer: "Can I borrow a pencil?", mode: "choice", includeExchange: true,
+    });
+    expect(earlier.json.data).not.toHaveProperty("practice");
+    const last = { sceneId: "borrow", turnId: "borrow-return", answer: "Yes. Here you go!", includeExchange: true };
+    const result = await check({ ...last, mode: "choice" });
+    expect(result.json.data.practice).toEqual({
+      exampleEn: "Can I borrow an eraser?", exampleJa: "けしゴムを かりても いい？",
+    });
+    const repeated = await check({ ...last, mode: "repeat" });
+    expect(repeated.json.data).toEqual({ correct: true });
+  });
+
   it("teaches the model answer when the answer is wrong", async () => {
     const { json } = await check({
       sceneId: "park",
@@ -66,6 +80,46 @@ describe("POST /api/english-talk/check", () => {
       modelAnswer: "It's a dog.",
       modelAnswerJa: "いぬだよ。",
     });
+  });
+
+  it("声と4択でことわったら、ことわったときの返事だけが返る", async () => {
+    for (const [mode, answer] of [["voice", "Not really."], ["choice", "No, I don't."]]) {
+      const { json } = await check({ sceneId: "park", turnId: "park-soccer", answer, mode, includeExchange: true });
+      expect(json.data).toEqual({
+        correct: true,
+        exchange: {
+          modelAnswer: "No, I don't.", modelAnswerJa: "ううん、すきじゃないよ。",
+          replyEn: "That's OK! Let's take a walk.", replyJa: "いいよ！ おさんぽ しよう。",
+        },
+      });
+    }
+  });
+
+  it("練習中の聞き返し・助けの言葉だけが答えになり、ふつうのヒントは残る", async () => {
+    for (const [sceneId, turnId, answer] of [
+      ["clarify", "clarify-again", "Pardon?"],
+      ["clarify", "clarify-got-it", "I don't understand."],
+      ["help", "help-ask", "Help!"],
+      ["help", "help-ask", "Can you help me?"],
+    ]) {
+      const { json } = await check({ sceneId, turnId, answer, mode: "voice", includeExchange: true });
+      expect(json.data.correct, answer).toBe(true);
+      expect(json.data.exchange.replyEn).toBeTruthy();
+    }
+    for (const [sceneId, turnId, answer] of [
+      ["help", "help-ask", "I don't know"], ["clarify", "clarify-again", "わからない"], ["park", "park-dog", "Help me!"],
+    ]) {
+      const { json } = await check({ sceneId, turnId, answer, mode: "voice", includeExchange: true });
+      expect(json.data).toEqual({ correct: false, isDontKnow: true });
+    }
+  });
+
+  it("名前や自由な発話を復習用に送り返さない", async () => {
+    const { json } = await check({
+      sceneId: "greeting", turnId: "greeting-name", answer: "My name is SecretNickname.", mode: "voice", includeExchange: true,
+    });
+    expect(json.data.exchange.modelAnswer).toBe("My name is Yuki.");
+    expect(JSON.stringify(json)).not.toContain("SecretNickname");
   });
 
   it("returns English corrective feedback when a voice answer is wrong", async () => {
@@ -107,6 +161,20 @@ describe("POST /api/english-talk/check", () => {
     expect(
       (await check({ sceneId: "shop", turnId: "shop-want", answer: "a", mode: "voice", childId: "x" })).status,
     ).toBe(400);
+  });
+
+  it("意味が反対の返事は、自由回答でも外部の判定に送らない", async () => {
+    providerName.value = "gemini";
+    for (const [sceneId, turnId, answer] of [
+      ["zoo", "zoo-like", "I don't like cats."],
+      ["shop", "shop-want", "I don't want any apples."],
+    ]) {
+      const { json } = await check({ sceneId, turnId, answer, childId: CHILD, mode: "voice" });
+      expect(json.data.correct).toBe(false);
+      expect(json.data).not.toHaveProperty("rejected");
+    }
+    expect(requireOwnedChild).not.toHaveBeenCalled();
+    expect(judgeEnglishTalk).not.toHaveBeenCalled();
   });
 
   it("does not call the AI for a child the parent does not own", async () => {

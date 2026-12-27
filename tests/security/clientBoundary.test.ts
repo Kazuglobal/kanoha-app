@@ -16,7 +16,7 @@ const ROOT_FILES = ["proxy.ts", "instrumentation.ts"] as const;
 const OPTIONS: BoundaryOptions = {
   answerModules: [
     /^lib\/curriculum\/curriculumBank[A-Za-z0-9]*$/,
-    /^lib\/curriculum\/englishTalkScenes$/,
+    /^lib\/curriculum\/englishTalk(Scenes|School|Outings)$/,
     /^lib\/curriculum\/demoCheck$/,
     /^lib\/curriculum\/practice$/,
     // 自動生成: 生成器・検査・計画は答えを計算する。単語・漢字・ことばの表は答えの元データ

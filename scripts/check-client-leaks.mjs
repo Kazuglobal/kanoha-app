@@ -21,12 +21,12 @@ const BUILD_ID_FILE = path.join(NEXT_DIR, "BUILD_ID");
 
 /** 答えのデータを持つソース(リポジトリ相対のディレクトリと、ファイル名の条件)。無いディレクトリは飛ばす。 */
 const ANSWER_SOURCES = [
-  { dir: "lib/curriculum", name: /^(curriculumBank[A-Za-z0-9]*|englishTalkScenes|demoCheck)\.ts$/ },
+  { dir: "lib/curriculum", name: /^(curriculumBank[A-Za-z0-9]*|englishTalk(Scenes|School|Outings)|demoCheck)\.ts$/ },
   { dir: "lib/generation", name: /\.ts$/ },
 ];
 /** ビルドより新しい変更がないかを見るソースの置き場所。 */
 const SOURCE_DIRS = ["app", "components", "lib"];
-const CANARY_KEYS = ["hint1", "hint2", "solution", "explanation", "modelAnswer", "modelAnswerJa", "feedbackEn"];
+const CANARY_KEYS = ["hint1", "hint2", "solution", "explanation", "modelAnswer", "modelAnswerJa", "feedbackEn", "replyEn", "replyJa", "exampleEn", "exampleJa"];
 const MIN_CANARY_LENGTH = 8;
 
 const SHAPE_PATTERNS = [

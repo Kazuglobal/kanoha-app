@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 240" preserveAspectRatio="xMidYMid slice">
+  <rect width="480" height="240" fill="#ffd39a"/>
+  <path d="M0 53H480M0 138H480M0 223H480" stroke="#efb777" stroke-width="3"/>
+  <g transform="rotate(-8 235 120)">
+    <rect x="113" y="34" width="249" height="203" rx="10" fill="#bc775c" opacity=".26"/>
+    <rect x="110" y="28" width="249" height="203" rx="10" fill="#fffdf4"/>
+    <path d="M128 60H342M128 91H342M128 122H342M128 153H342M128 184H342" stroke="#cde5f5" stroke-width="2"/>
+    <path d="M143 28V231" stroke="#ffd4c9" stroke-width="2"/>
+    <g fill="none" stroke="#785a86" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+      <path d="M201 102L199 72L222 89Q236 85 251 89L271 69L271 103C292 151 186 165 201 102Z" fill="#fff8e2"/>
+      <path d="M219 110v3M253 110v3M226 124q5 7 10 0q6 7 11 0M207 122l-19-3M206 130l-16 5M264 121l18-5M264 129l17 4M213 162l-8 18m28-15v16m19-17 8 15"/>
+    </g>
+    <path d="M289 64C276 50 301 43 302 56C312 43 327 59 302 73Z" fill="#ff91a4"/>
+  </g>
+  <defs>
+    <g id="pencil">
+      <rect x="-13" y="5" width="26" height="161" rx="6" fill="currentColor"/>
+      <path d="M-5 25V164" stroke="#fff" stroke-width="5" opacity=".36"/>
+      <path d="M-13 163H13L0 192Z" fill="#ffdaae"/>
+      <path d="M-5 181H5L0 192Z" fill="#524963"/>
+      <path d="M-13 10Q-13 3 -6 3H6Q13 3 13 10V19H-13Z" fill="#ff93a6"/>
+      <path d="M-13 19H13V31H-13Z" fill="#b1b7c9"/>
+    </g>
+  </defs>
+  <use href="#pencil" transform="translate(174 14) rotate(19)" color="#f35863"/>
+  <use href="#pencil" transform="translate(344 27) rotate(13)" color="#4685e8"/>
+  <g transform="translate(392 128) rotate(-15)">
+    <rect width="50" height="76" rx="9" fill="#fff"/>
+    <path d="M0 24H50V63H0Z" fill="#a990ec"/>
+    <path d="M8 34H38" stroke="white" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

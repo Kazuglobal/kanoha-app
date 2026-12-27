@@ -100,12 +100,13 @@ describe("judgeTalk (voice): これまでの正解は通り続ける", () => {
   });
 });
 
-describe("judgeTalk (choice): 4択は選択肢の中のお手本だけが正解", () => {
-  it("お手本の選択肢は正解、ほかの選択肢は不正解", () => {
+describe("judgeTalk (choice): 4択は場面ごとに指定したお手本だけが正解", () => {
+  it("基本のお手本と、えらべる別の返し方は正解、ほかの選択肢は不正解", () => {
     for (const scene of TALK_SCENES) {
       for (const t of scene.turns) {
         for (const choice of t.choices) {
-          expect(judgeTalk(t, choice, "choice").correct, `${t.id}: ${choice}`).toBe(choice === t.modelAnswer);
+          const valid = choice === t.modelAnswer || Boolean(t.variants?.some((item) => choice === item.modelAnswer));
+          expect(judgeTalk(t, choice, "choice").correct, `${t.id}: ${choice}`).toBe(valid);
         }
       }
     }
