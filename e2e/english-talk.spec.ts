@@ -370,3 +370,40 @@ test("えんぴつを借りて返し、選んだ色でおさらいする。試�
   await page.goto("/child/english-talk/cafe");
   await expect(friend).toHaveAttribute("data-growth", "4");
 });
+
+test("音声の途中結果は即時表示し、確定した答えだけで会話を進める", async ({ page }) => {
+  // 実際の児童の音声や外部AIを使わず、ブラウザの認識イベントを再現する。
+  await page.route("**/api/ai/tts", (route) => route.fulfill({ status: 200, json: { success: false } }));
+  await page.addInitScript(() => {
+    const browser = window as unknown as { SpeechRecognition: unknown; webkitSpeechRecognition: unknown; __emitVoice?: (text: string, final: boolean) => void };
+    class Recognition {
+      onresult: ((event: unknown) => void) | null = null;
+      start() {
+        browser.__emitVoice = (text, final) => this.onresult?.({ results: [Object.assign([{ transcript: text }], { isFinal: final })] });
+      }
+      abort() { delete browser.__emitVoice; }
+      stop() {}
+    }
+    browser.SpeechRecognition = Recognition;
+    browser.webkitSpeechRecognition = Recognition;
+  });
+  const submitted: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/english-talk/check")) submitted.push(request.postDataJSON().answer);
+  });
+  await page.goto("/child/english-talk/park");
+  await page.getByRole("button", { name: /おはなしを はじめる/ }).click();
+  await page.getByRole("button", { name: /タップで すぐ はなす|こえで こたえる（タップでマイクON）/ }).click();
+  const emit = (text: string, final: boolean) => page.evaluate(({ text, final }) => {
+    (window as unknown as { __emitVoice: (text: string, final: boolean) => void }).__emitVoice(text, final);
+  }, { text, final });
+  await expect.poll(() => page.evaluate(() => typeof (window as unknown as { __emitVoice?: unknown }).__emitVoice)).toBe("function");
+  await emit("No", false);
+  await expect(page.getByTestId("live-transcript")).toContainText("No");
+  await page.waitForTimeout(800);
+  expect(submitted).toEqual([]);
+  await emit("Yes, I do.", true);
+  await expect(page.getByTestId("heard-utterance")).toContainText("Yes, I do.");
+  await expect(page.getByText("Me too! I like soccer.", { exact: true })).toBeVisible();
+  expect(submitted).toEqual(["Yes, I do."]);
+});
