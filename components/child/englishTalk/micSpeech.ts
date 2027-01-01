@@ -92,3 +92,49 @@ export const LISTENING_TRANSCRIPT = "こえを ききとっています...";
 /** 録音(VAD)の時間の上限: 誰も話さない待ち時間 / 1回の発話の長さ(ミリ秒) */
 export const MAX_SILENT_WAIT_MS = 10_000;
 export const MAX_UTTERANCE_MS = 15_000;
+
+/** 録音を止めた後、最後のデータを受け取る。古い録音のイベントを永遠に待たない。 */
+export async function recordedAudio(recorder: MediaRecorder, chunks: BlobPart[]): Promise<{ audioBase64: string; mimeType: string }> {
+  const mimeType = recorder.mimeType || "audio/webm";
+  if (recorder.state !== "inactive") {
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, 1000);
+      recorder.onstop = () => { window.clearTimeout(timer); resolve(); };
+      try { recorder.stop(); } catch { window.clearTimeout(timer); resolve(); }
+    });
+  }
+  if (!chunks.length) return { audioBase64: "", mimeType };
+  const buffer = await new Blob(chunks, { type: mimeType }).arrayBuffer().catch(() => null);
+  if (!buffer) return { audioBase64: "", mimeType };
+  let binary = "";
+  for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
+  return { audioBase64: window.btoa(binary), mimeType };
+}
+
+type SttRequest = {
+  audioBase64: string;
+  mimeType: string;
+  lang: "en-US" | "ja-JP";
+  sceneId?: string;
+  turnId?: string;
+  fruit?: string;
+};
+
+export async function requestRecordedTranscript(body: SttRequest, controller: AbortController) {
+  // APIは最大2モデル×10秒。通信やレスポンス本文が途切れても再試行できるようにする。
+  const timeout = window.setTimeout(() => controller.abort(), 22_000);
+  try {
+    const res = await fetch("/api/ai/stt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => null);
+    return { status: res.status, transcript: res.ok && json?.success && typeof json.transcript === "string" ? json.transcript.trim() : "" };
+  } catch {
+    return { status: 0, transcript: "" };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}

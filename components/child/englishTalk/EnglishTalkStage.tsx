@@ -224,7 +224,12 @@ export function EnglishTalkStage({
               )}
             </div>
 
-            {talk.message && (
+            {talk.checking && (
+              <p className={styles.message} role="status" data-testid="talk-checking">
+                こたえを うけとったよ！ かくにんしているよ
+              </p>
+            )}
+            {!talk.checking && talk.message && (
               <p className={styles.message} role="status" data-testid="talk-feedback-message">
                 {talk.message}
               </p>

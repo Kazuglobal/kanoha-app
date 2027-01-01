@@ -88,9 +88,10 @@ const installSpeechRecognition = () => {
   });
   return {
     instances,
-    say: async (transcript: string) => {
+    say: async (transcript: string, isFinal?: boolean) => {
       await act(async () => {
-        instances[instances.length - 1].onresult?.({ results: [[{ transcript }]] });
+        const result = Object.assign([{ transcript }], { isFinal });
+        instances[instances.length - 1].onresult?.({ results: [result] });
       });
     },
   };
@@ -233,6 +234,58 @@ describe("EnglishTalkStage: 話しかけるまで", () => {
 });
 
 describe("EnglishTalkStage: こたえる", () => {
+  it("途中の字幕は即表示し、確定された声だけを待たずに答え合わせへ送る", async () => {
+    const mic = installSpeechRecognition();
+    const fetchCheck = mockCheck();
+    const user = userEvent.setup();
+    render(<EnglishTalkStage scene={DOG_SCENE} />);
+    await user.click(startButton());
+    await user.click(micButton());
+    await mic.say("Red", false);
+    expect(screen.getByTestId("live-transcript")).toHaveTextContent("Red");
+    await wait(800);
+    expect(fetchCheck).not.toHaveBeenCalled();
+    await mic.say("Dog", true);
+    // 最終結果を受け取った同じイベント内で送る。320msの人工待ちはない。
+    expect(fetchCheck).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchCheck.mock.calls[0][1]?.body)).answer).toBe("Dog");
+    expect(await nextButton()).toBeInTheDocument();
+  });
+
+  it("認識が暫定結果のまま終了したら、こたえを勝手に送らず確認できる", async () => {
+    const mic = installSpeechRecognition();
+    const fetchCheck = mockCheck();
+    const user = userEvent.setup();
+    render(<EnglishTalkStage scene={DOG_SCENE} />);
+    await user.click(startButton());
+    await user.click(micButton());
+    await mic.say("Dog", false);
+    await act(async () => { mic.instances.at(-1)?.onend?.(); });
+    expect(fetchCheck).not.toHaveBeenCalled();
+    expect(screen.getByTestId("live-transcript")).toHaveTextContent("Dog");
+    expect(screen.getByRole("button", { name: "もういちど はなす" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "きこえた ことばを おくる" }));
+    expect(fetchCheck).toHaveBeenCalledTimes(1);
+    expect(await nextButton()).toBeInTheDocument();
+  });
+
+  it("確定された声はサーバーの返事を待っている間も画面に表示する", async () => {
+    const mic = installSpeechRecognition();
+    let resolve!: (response: Response) => void;
+    const fetchCheck = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>((done) => { resolve = done; }));
+    const user = userEvent.setup();
+    render(<EnglishTalkStage scene={DOG_SCENE} />);
+    await user.click(startButton());
+    await user.click(micButton());
+    await mic.say("Dog", true);
+    expect(fetchCheck).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("heard-utterance")).toHaveTextContent("Dog");
+    expect(screen.getByTestId("talk-checking")).toHaveTextContent("こたえを うけとったよ");
+    await act(async () => { resolve(reply({ correct: true })); });
+    expect(await nextButton()).toBeInTheDocument();
+    expect(screen.queryByTestId("talk-checking")).not.toBeInTheDocument();
+  });
+
   it("絵をタッチするとことばとしぐさを確かめられる。眠いと伝えたら、同じ気持ちで返事をする", async () => {
     const fetch = mockCheck();
     const user = userEvent.setup();

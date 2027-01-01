@@ -10,6 +10,8 @@ import {
   MAX_SILENT_WAIT_MS,
   MAX_UTTERANCE_MS,
   MIC_PERMISSION_HINT,
+  recordedAudio,
+  requestRecordedTranscript,
   SERVER_STT_UNAVAILABLE_HINT,
   type RealtimeSpeechRecognitionConstructor,
 } from "./micSpeech";
@@ -61,12 +63,14 @@ export function RealtimeTalkMic({
   onAutoListenChange,
 }: RealtimeTalkMicProps) {
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [micHint, setMicHint] = useState<string | null>(null);
   const [recognitionLang, setRecognitionLang] = useState<"en-US" | "ja-JP">("en-US");
 
   const activeRef = useRef<InstanceType<RealtimeSpeechRecognitionConstructor> | null>(null);
   const interimRef = useRef("");
+  const draftPendingRef = useRef(false);
   const silenceTimerRef = useRef<number | null>(null);
   const restartTimerRef = useRef<number | null>(null);
   const manualPauseRef = useRef(false);
@@ -83,6 +87,7 @@ export function RealtimeTalkMic({
   const vadFrameRef = useRef<number | null>(null);
   const vadActiveRef = useRef(false);
   const finalizeVadRef = useRef<(() => Promise<void>) | null>(null);
+  const sttRequestRef = useRef<AbortController | null>(null);
   /** サーバーの音声認識が使えない間(未ログイン・上限)は録音して送ることをやめる時刻 */
   const serverSttBlockedUntilRef = useRef(0);
 
@@ -187,7 +192,12 @@ export function RealtimeTalkMic({
     clearTimers();
     detachRecognition();
     stopVadStream();
+    sttRequestRef.current?.abort();
+    sttRequestRef.current = null;
     interimRef.current = "";
+    draftPendingRef.current = false;
+    setLiveTranscript("");
+    setIsTranscribing(false);
     setListeningBoth(false);
   }, [clearTimers, detachRecognition, setListeningBoth, stopVadStream]);
 
@@ -200,7 +210,13 @@ export function RealtimeTalkMic({
   const commitText = useCallback(
     (rawText: string) => {
       const cleaned = stripSpeechFillers(rawText).trim();
-      if (!cleaned || committedInSessionRef.current) return;
+      if (committedInSessionRef.current) return;
+      if (!cleaned) {
+        stopRecognition();
+        setMicHint("もういちど こえで こたえてね");
+        return;
+      }
+      manualPauseRef.current = false;
       committedInSessionRef.current = true;
       userRequestedListenRef.current = false;
       interimRef.current = "";
@@ -233,7 +249,12 @@ export function RealtimeTalkMic({
       detachRecognition();
       stopVadStream();
       committedInSessionRef.current = false;
+      sttRequestRef.current?.abort();
+      sttRequestRef.current = null;
       interimRef.current = "";
+      draftPendingRef.current = false;
+      setLiveTranscript("");
+      setIsTranscribing(false);
       setListeningBoth(true);
       startedAtRef.current = Date.now();
       setMicHint(null);
@@ -309,6 +330,16 @@ export function RealtimeTalkMic({
               }
             }
 
+            // 録音も音量検出もできない端末を、マイクONのままにしない。
+            if (!recorder || !analyser) {
+              stopVadStream();
+              setListeningBoth(false);
+              setMicHint(MIC_PERMISSION_HINT);
+              propsRef.current.onUnavailable?.();
+              return;
+            }
+
+            const activeRecorder = recorder;
             let spokeAt = 0;
             let lastVoiceAt = 0;
             let voiceFrames = 0;
@@ -316,46 +347,20 @@ export function RealtimeTalkMic({
             const dataArray = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
 
             const finalizeVadUtterance = async () => {
-              if (sessionTokenRef.current !== myToken || committedInSessionRef.current) return;
+              if (sessionTokenRef.current !== myToken || committedInSessionRef.current || !vadActiveRef.current) return;
               if (interimRef.current.trim()) {
                 commitText(interimRef.current);
                 return;
               }
 
               vadActiveRef.current = false;
-              setLiveTranscript(LISTENING_TRANSCRIPT);
+              setIsTranscribing(true);
+              setLiveTranscript("こえが とどいたよ。ことばを かくにんしているよ");
 
-              let base64Audio = "";
-              let mimeType = "audio/webm";
-
-              if (recorder && recorder.state !== "inactive") {
-                await new Promise<void>((resolve) => {
-                  if (!recorder) return resolve();
-                  recorder.onstop = () => resolve();
-                  try {
-                    recorder.stop();
-                  } catch {
-                    resolve();
-                  }
-                });
-                if (chunks.length > 0) {
-                  mimeType = recorder.mimeType || "audio/webm";
-                  const blob = new Blob(chunks, { type: mimeType });
-                  const buffer = await blob.arrayBuffer().catch(() => null);
-                  if (buffer) {
-                    const bytes = new Uint8Array(buffer);
-                    let binary = "";
-                    for (let i = 0; i < bytes.length; i += 1) {
-                      binary += String.fromCharCode(bytes[i]);
-                    }
-                    base64Audio = window.btoa(binary);
-                  }
-                }
-              }
-
+              const { audioBase64: base64Audio, mimeType } = await recordedAudio(activeRecorder, chunks);
+              if (sessionTokenRef.current !== myToken || committedInSessionRef.current) return;
               stopVadStream();
 
-              if (sessionTokenRef.current !== myToken || committedInSessionRef.current) return;
               if (interimRef.current.trim()) {
                 commitText(interimRef.current);
                 return;
@@ -363,34 +368,31 @@ export function RealtimeTalkMic({
 
               if (!base64Audio || base64Audio.length < 50) {
                 setLiveTranscript("");
-                if (shouldKeepListening()) {
-                  restartTimerRef.current = window.setTimeout(() => {
-                    if (sessionTokenRef.current === myToken) startRecognition(targetLang);
-                  }, 150);
-                } else {
-                  setListeningBoth(false);
-                }
+                setIsTranscribing(false);
+                setListeningBoth(false);
+                manualPauseRef.current = true;
+                setMicHint("こえが ききとれなかったよ。マイクを おして もういちど はなしてね");
                 return;
               }
 
-              const res = await fetch("/api/ai/stt", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  audioBase64: base64Audio,
-                  mimeType,
-                  lang: targetLang,
-                  sceneId: propsRef.current.sceneId,
-                  turnId: propsRef.current.turnId,
-                  fruit: propsRef.current.fruit ?? undefined,
-                }),
-              }).catch(() => null);
+              const controller = new AbortController();
+              sttRequestRef.current = controller;
+              const { status, transcript } = await requestRecordedTranscript({
+                audioBase64: base64Audio,
+                mimeType,
+                lang: targetLang,
+                sceneId: propsRef.current.sceneId,
+                turnId: propsRef.current.turnId,
+                fruit: propsRef.current.fruit ?? undefined,
+              }, controller);
+              if (sttRequestRef.current === controller) sttRequestRef.current = null;
 
               if (sessionTokenRef.current !== myToken || committedInSessionRef.current) return;
+              setIsTranscribing(false);
 
               // 未ログイン(401)や上限(429)のときは同じ失敗をくり返さず、ボタンや文字で答えられるようにする
-              if (res && (res.status === 401 || res.status === 429)) {
-                serverSttBlockedUntilRef.current = Date.now() + (res.status === 401 ? 300_000 : 60_000);
+              if (status === 401 || status === 429) {
+                serverSttBlockedUntilRef.current = Date.now() + (status === 401 ? 300_000 : 60_000);
                 setLiveTranscript("");
                 setMicHint(SERVER_STT_UNAVAILABLE_HINT);
                 setListeningBoth(false);
@@ -398,18 +400,13 @@ export function RealtimeTalkMic({
                 return;
               }
 
-              const json = await res?.json().catch(() => null);
-              if (json?.success && typeof json.transcript === "string" && json.transcript.trim()) {
-                commitText(json.transcript.trim());
+              if (transcript) {
+                commitText(transcript);
               } else {
                 setLiveTranscript("");
-                if (shouldKeepListening()) {
-                  restartTimerRef.current = window.setTimeout(() => {
-                    if (sessionTokenRef.current === myToken) startRecognition(targetLang);
-                  }, 150);
-                } else {
-                  setListeningBoth(false);
-                }
+                setListeningBoth(false);
+                manualPauseRef.current = true;
+                setMicHint("うまく ききとれなかったよ。マイクを おして もういちど はなしてね");
               }
             };
 
@@ -460,8 +457,8 @@ export function RealtimeTalkMic({
                   voiceFrames = 0;
                 } else if (
                   spokeAt > 0 &&
-                  voiceFrames >= 8 &&
-                  now - lastVoiceAt >= 750 &&
+                  voiceFrames >= 5 &&
+                  now - lastVoiceAt >= 450 &&
                   !(interimRef.current.trim() && silenceTimerRef.current !== null)
                 ) {
                   void finalizeVadUtterance();
@@ -478,6 +475,8 @@ export function RealtimeTalkMic({
           } catch {
             vadActiveRef.current = false;
             if (!activeRef.current && sessionTokenRef.current === myToken) {
+              stopVadStream();
+              setIsTranscribing(false);
               setListeningBoth(false);
               setMicHint(MIC_PERMISSION_HINT);
               propsRef.current.onUnavailable?.();
@@ -496,8 +495,20 @@ export function RealtimeTalkMic({
           recognition.interimResults = true;
           recognition.maxAlternatives = 5;
 
+          // 暫定結果は即字幕にするが、認識が確定していない言葉では採点しない。
+          // ブラウザが最後まで確定しないときは、聞こえた候補の送信を子どもが選べる。
+          let latestFinal = false;
+          const keepDraft = () => {
+            clearTimers();
+            detachRecognition();
+            setListeningBoth(false);
+            draftPendingRef.current = true;
+            manualPauseRef.current = true;
+            setMicHint("きこえた ことばが あっていたら おくってね");
+          };
+
           recognition.onresult = (event) => {
-            if (sessionTokenRef.current !== myToken || committedInSessionRef.current) return;
+            if (sessionTokenRef.current !== myToken || committedInSessionRef.current || activeRef.current !== recognition) return;
 
             let finalChunk = "";
             let interimChunk = "";
@@ -540,26 +551,31 @@ export function RealtimeTalkMic({
               silenceTimerRef.current = null;
             }
 
-            if (hasUndefinedFinal && !interimChunk.trim()) {
+            latestFinal = (hasExplicitFinal || hasUndefinedFinal) && !interimChunk.trim();
+            if (latestFinal && (hasUndefinedFinal || isDontKnowAnswer(combined) || !isIncompleteUtterance(combined))) {
               commitText(combined);
               return;
             }
 
-            if (isDontKnowAnswer(combined)) {
+            if (latestFinal) {
+              // "My name is" など文の途中だけは、続きの声のための猶予を残す。
               silenceTimerRef.current = window.setTimeout(() => {
-                if (interimRef.current.trim()) commitText(interimRef.current);
-              }, 260);
+                if (sessionTokenRef.current === myToken && latestFinal) commitText(interimRef.current);
+              }, 1200);
               return;
             }
 
-            const incomplete = isIncompleteUtterance(combined);
-            const waitMs = incomplete ? 1200 : hasExplicitFinal && !interimChunk.trim() ? 320 : 750;
-
             silenceTimerRef.current = window.setTimeout(() => {
-              if (interimRef.current.trim()) {
-                commitText(interimRef.current);
+              if (sessionTokenRef.current !== myToken || activeRef.current !== recognition) return;
+              // stop() はブラウザへ最終結果を要求する。暫定字幕を強制送信しない。
+              if (!recognition.stop) return keepDraft();
+              try { recognition.stop(); } catch { return keepDraft(); }
+              if (sessionTokenRef.current === myToken && activeRef.current === recognition) {
+                silenceTimerRef.current = window.setTimeout(() => {
+                  if (sessionTokenRef.current === myToken && activeRef.current === recognition) keepDraft();
+                }, 3000);
               }
-            }, waitMs);
+            }, isIncompleteUtterance(combined) ? 1200 : 1000);
           };
 
           recognition.onerror = (event) => {
@@ -570,7 +586,13 @@ export function RealtimeTalkMic({
             // Web Speech がエラーになった場合、getUserMedia が使えれば即座に VAD フォールバックへ引き継いでマイク ON を維持。
             // ただしサーバーが録音を受け付けない間(未ログイン・上限)は、録音へ切り替えず Web Speech のやり直しに任せる。
             const serverSttBlocked = Date.now() < serverSttBlockedUntilRef.current;
+            if (interimRef.current.trim()) {
+              if (latestFinal) commitText(interimRef.current);
+              else keepDraft();
+              return;
+            }
             if (!serverSttBlocked && (vadActiveRef.current || hasGetUserMedia)) {
+              clearTimers();
               startVadFallback();
               return;
             }
@@ -596,7 +618,8 @@ export function RealtimeTalkMic({
             activeRef.current = null;
 
             if (!committedInSessionRef.current && interimRef.current.trim()) {
-              commitText(interimRef.current);
+              if (latestFinal) commitText(interimRef.current);
+              else keepDraft();
               return;
             }
 
@@ -617,6 +640,10 @@ export function RealtimeTalkMic({
           activeRef.current = null;
           if (hasGetUserMedia) {
             startVadFallback();
+          } else {
+            setListeningBoth(false);
+            setMicHint(MIC_PERMISSION_HINT);
+            propsRef.current.onUnavailable?.();
           }
         }
       } else if (hasGetUserMedia) {
@@ -653,10 +680,10 @@ export function RealtimeTalkMic({
   useEffect(() => () => stopRecognition(), [stopRecognition]);
 
   const handleMicToggle = () => {
-    if (disabled) return;
+    if (disabled || isTranscribing) return;
 
     // すでに何か話している途中でボタンを押した場合は、即座にその言葉を確定・送信する
-    if (listeningRef.current && interimRef.current.trim()) {
+    if ((listeningRef.current || draftPendingRef.current) && interimRef.current.trim()) {
       commitText(interimRef.current);
       return;
     }
@@ -697,7 +724,7 @@ export function RealtimeTalkMic({
   };
 
   const handleLangSwitch = (nextLang: "en-US" | "ja-JP") => {
-    if (disabled) return;
+    if (disabled || isTranscribing) return;
     setRecognitionLang(nextLang);
     propsRef.current.recognitionLang = nextLang;
     propsRef.current.characterSpeaking = false;
@@ -708,7 +735,9 @@ export function RealtimeTalkMic({
     startRecognition(nextLang, true);
   };
 
-  const micLabel = characterSpeaking
+  const micLabel = isTranscribing ? "こえを かくにんちゅう" : draftPendingRef.current
+    ? "きこえた ことばを おくる"
+    : characterSpeaking
     ? "あいての こえを ききています（タップで すぐ はなす）"
     : !isListening
       ? "こえで こたえる（タップでマイクON）"
@@ -722,7 +751,7 @@ export function RealtimeTalkMic({
         <button
           type="button"
           onClick={handleMicToggle}
-          disabled={disabled}
+          disabled={disabled || isTranscribing}
           className={`${styles.realtimeMicButton} ${isListening ? styles.realtimeMicActive : ""}`}
           aria-pressed={isListening}
           aria-label={micLabel}
@@ -741,12 +770,12 @@ export function RealtimeTalkMic({
                 <span />
               </span>
               <Mic size={22} aria-hidden="true" />
-              <span>{liveTranscript ? "すぐ おくる" : "はなしてね"}</span>
+              <span>{isTranscribing ? "かくにんちゅう" : liveTranscript ? "すぐ おくる" : "はなしてね"}</span>
             </>
           ) : (
             <>
               <MicOff size={22} aria-hidden="true" />
-              <span>こえで こたえる</span>
+              <span>{draftPendingRef.current ? "おくる" : "こえで こたえる"}</span>
             </>
           )}
         </button>
@@ -758,7 +787,7 @@ export function RealtimeTalkMic({
             onClick={() => handleLangSwitch("en-US")}
             aria-pressed={recognitionLang === "en-US"}
             aria-label="えいごで はなす"
-            disabled={disabled}
+            disabled={disabled || isTranscribing}
           >
             えいご
           </button>
@@ -768,7 +797,7 @@ export function RealtimeTalkMic({
             onClick={() => handleLangSwitch("ja-JP")}
             aria-pressed={recognitionLang === "ja-JP"}
             aria-label="にほんごで はなす（わからない など）"
-            disabled={disabled}
+            disabled={disabled || isTranscribing}
           >
             にほんご
           </button>
@@ -781,7 +810,14 @@ export function RealtimeTalkMic({
         </div>
       )}
 
-      {micHint && <p className={styles.voiceGuideSub}>{micHint}</p>}
+      {draftPendingRef.current && (
+        <button type="button" className={styles.japaneseButton} disabled={disabled} onClick={() => {
+          manualPauseRef.current = false;
+          userRequestedListenRef.current = true;
+          startRecognition(undefined, true);
+        }}>もういちど はなす</button>
+      )}
+      {micHint && <p className={styles.voiceGuideSub} role="status">{micHint}</p>}
     </div>
   );
 }
